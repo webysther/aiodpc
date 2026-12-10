@@ -4,8 +4,10 @@
 the map aiodpc draws from the same bulletin, with a detail of each enlarged
 four times: the pixels of the preview, the vectors of the map.
 
-``examples/every-phenomenon.png``: the zones of that day with one of each
-pictogram, and their legend: a demonstration, not a bulletin.
+``examples/every-phenomenon.svg``: the zones of that day with one of each
+pictogram, and their legend: a demonstration, not a bulletin. In vectors, as
+aiodpc draws it, and as ``examples/every-phenomenon.png`` at twice its size,
+for where SVG is not shown.
 
 Run it again with the drawing changed::
 
@@ -134,9 +136,9 @@ async def main() -> None:
             for code, (latitude, longitude) in EVERY_PHENOMENON.items()
         ],
     }
-    image(to_png(draw_vigilance(zones, every), scale=1)).save(
-        EXAMPLES / "every-phenomenon.png", optimize=True
-    )
+    every_svg = draw_vigilance(zones, every)
+    (EXAMPLES / "every-phenomenon.svg").write_text(every_svg + "\n", encoding="utf-8")
+    image(to_png(every_svg)).save(EXAMPLES / "every-phenomenon.png", optimize=True)
 
 
 if __name__ == "__main__":

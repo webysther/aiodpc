@@ -604,7 +604,7 @@ each outlined in white so that it reads on any color:
 Here every one of them is on the zones of 14 November 2026, with its legend:
 a demonstration, not a bulletin.
 
-![Every pictogram on the zones of the vigilance of 14 November 2026, with the legend in English](https://raw.githubusercontent.com/webysther/aiodpc/main/examples/every-phenomenon.png)
+<img src="https://raw.githubusercontent.com/webysther/aiodpc/main/examples/every-phenomenon.svg" width="100%" alt="Every pictogram on the zones of the vigilance of 14 November 2026, with the legend in English">
 
 `aiodpc.pictograms.pictogram(type)` gives the pictogram of a
 `PhenomenonType` (a gray disc for `None`, the type of a code aiodpc does not
