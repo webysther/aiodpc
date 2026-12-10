@@ -149,14 +149,13 @@ published_versions() {
     sort -t . -k1,1nr -k2,2nr -k3,3nr
 }
 
-# The latest version on GitHub and the next patch, minor and major after it;
-# the one that __version__ already holds is marked.
+# The next patch, minor and major version after the latest on GitHub; the
+# one that __version__ already holds is marked.
 next_versions() {
   local latest major minor patch code_version kind next
   latest=$(published_versions | head -n 1)
   IFS=. read -r major minor patch <<<"${latest:-0.0.0}"
   code_version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$VERSION_FILE")
-  printf '%-7s %s\n' latest: "${latest:-none}"
   for kind in patch minor major; do
     case $kind in
       patch) next=$major.$minor.$((patch + 1)) ;;
@@ -164,9 +163,9 @@ next_versions() {
       major) next=$((major + 1)).0.0 ;;
     esac
     if [[ $next == "$code_version" ]]; then
-      printf '%-7s %s   (%s)\n' "$kind:" "$next" "$VERSION_FILE"
+      printf '%s %s   (%s)\n' "$kind:" "$next" "$VERSION_FILE"
     else
-      printf '%-7s %s\n' "$kind:" "$next"
+      printf '%s %s\n' "$kind:" "$next"
     fi
   done
 }
