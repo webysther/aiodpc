@@ -33,6 +33,11 @@ change the API.
   none. The pictograms and the legends in every language are in `assets/`,
   and attached to each release.
 
+### Fixed
+
+- Leini and Puegnago del Garda are found in the vigilance bulletin, which
+  misspells them "Lein" and "Puegnago sul Garda".
+
 ## [0.9.0] - 2026-11-16
 
 The compact bulletins are JSON only: one document per bulletin, on a single

@@ -35,6 +35,9 @@ def test_each_group_has_other_names() -> None:
         ("Corvara in Badia/Corvara", {"corvara in badia", "corvara"}),
         ("Corvara", {"corvara"}),
         ("Bolzano / ", {"bolzano", "bozen"}),
+        # misspelled by the vigilance bulletin
+        ("Lein", {"leini", "lein"}),
+        ("Puegnago del Garda", {"puegnago del garda", "puegnago sul garda"}),
     ],
 )
 def test_municipality_names(name: str, expected: set[str]) -> None:

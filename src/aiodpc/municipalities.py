@@ -3,9 +3,11 @@
 The criticality bulletin writes the municipalities of South Tyrol with their
 Italian and German name ("Bolzano/Bozen"), the vigilance bulletin with their
 Italian name only ("Bolzano"), and a few of them differently: "Rasun
-Anterselva", or the name before their renaming ("Salorno"). Each group holds
-the names DPC uses for one municipality, so that it is found by any of them
-in both bulletins.
+Anterselva", or the name before their renaming ("Salorno"). The vigilance
+bulletin also misspells two municipalities elsewhere: "Lein" (Leini) and
+"Puegnago sul Garda" (Puegnago del Garda), the names of ISTAT, which the
+criticality bulletin writes. Each group holds the names DPC uses for one
+municipality, so that it is found by any of them in both bulletins.
 
 The groups come from the bulletins of 2026-11-14. A German name that is also
 the name of another municipality is left out: "Corvara" (Corvara in Badia) is
@@ -59,6 +61,7 @@ MUNICIPALITY_NAMES: Final[tuple[tuple[str, ...], ...]] = (
     ("Laives", "Leifers"),
     ("Lasa", "Laas"),
     ("Lauregno", "Laurein"),
+    ("Leini", "Lein"),
     ("Luson", "Lüsen"),
     (
         "Magrè sulla strada del vino",
@@ -84,6 +87,7 @@ MUNICIPALITY_NAMES: Final[tuple[tuple[str, ...], ...]] = (
     ("Parcines", "Partschins"),
     ("Perca", "Percha"),
     ("Ponte Gardena", "Waidbruck"),
+    ("Puegnago del Garda", "Puegnago sul Garda"),
     ("Postal", "Burgstall"),
     ("Prato allo Stelvio", "Prad am Stilfserjoch"),
     ("Predoi", "Prettau"),
