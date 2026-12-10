@@ -221,6 +221,8 @@ Facts that are easy to get wrong:
 - The maintainer commits and runs `./publish.sh X.Y.Z [--dry-run]`. It dates
   the section, creates the GitHub release with its notes, and the release
   workflow tests, builds and publishes to PyPI.
+  `./publish.sh list` shows the releases on GitHub and `./publish.sh next`
+  the next patch, minor and major version, marking the one in `__version__`.
 - DPC Alert then pins the new version, once it is on PyPI.
 
 ## Code style

@@ -3,12 +3,14 @@
 # section of CHANGELOG.md. Publishing it runs .github/workflows/release.yml,
 # which tests, builds and uploads the package to PyPI.
 #
-# Usage: ./publish.sh VERSION [--dry-run]
+# Usage: ./publish.sh VERSION [--dry-run] | list | next
 #        ./publish.sh paper [--dry-run]
 #
 #   ./publish.sh 0.2.0            publish v0.2.0
 #   ./publish.sh 0.1.0            v0.1.0 exists: only update its notes
 #   ./publish.sh 0.2.0 --dry-run  show the notes and run the checks, change nothing
+#   ./publish.sh list             the releases on GitHub, from the newest
+#   ./publish.sh next             the next patch, minor and major version
 #   ./publish.sh paper            download the PDFs of the paper, as built by
 #                                 .github/workflows/paper.yml from the pushed
 #                                 commits, to paper-rN.pdf and
@@ -22,6 +24,8 @@ set -euo pipefail
 readonly CHANGELOG=CHANGELOG.md
 readonly VERSION_FILE=src/aiodpc/__init__.py
 readonly BRANCH=main
+# How many releases "list" shows
+readonly LIST_LIMIT=20
 readonly PAPER_CHANGELOG=docs/paper/CHANGELOG.md
 readonly PAPER_WORKFLOW=paper.yml
 # What the paper is built from: a change here is a new revision of the paper.
@@ -137,22 +141,55 @@ publish_paper() {
   echo "Done: paper-r$revision.pdf and paper-r$revision-title-page.pdf"
 }
 
-if [[ $version == paper ]]; then
-  cd "$(dirname "$0")"
-  command -v gh >/dev/null || die "the GitHub CLI (gh) is required"
-  gh auth status >/dev/null 2>&1 || die "gh is not logged in: run 'gh auth login'"
-  publish_paper
-  exit 0
-fi
+# The versions of the tags on GitHub, from the newest.
+published_versions() {
+  git ls-remote --tags --refs origin 'v*' |
+    awk '{ sub(/^refs\/tags\/v/, "", $2); print $2 }' |
+    { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } |
+    sort -t . -k1,1nr -k2,2nr -k3,3nr
+}
+
+# The latest version on GitHub and the next patch, minor and major after it;
+# the one that __version__ already holds is marked.
+next_versions() {
+  local latest major minor patch code_version kind next
+  latest=$(published_versions | head -n 1)
+  IFS=. read -r major minor patch <<<"${latest:-0.0.0}"
+  code_version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$VERSION_FILE")
+  printf '%-7s %s\n' latest: "${latest:-none}"
+  for kind in patch minor major; do
+    case $kind in
+      patch) next=$major.$minor.$((patch + 1)) ;;
+      minor) next=$major.$((minor + 1)).0 ;;
+      major) next=$((major + 1)).0.0 ;;
+    esac
+    if [[ $next == "$code_version" ]]; then
+      printf '%-7s %s   (%s)\n' "$kind:" "$next" "$VERSION_FILE"
+    else
+      printf '%-7s %s\n' "$kind:" "$next"
+    fi
+  done
+}
+
+cd "$(dirname "$0")"
+command -v gh >/dev/null || die "the GitHub CLI (gh) is required"
+gh auth status >/dev/null 2>&1 || die "gh is not logged in: run 'gh auth login'"
+
+case $version in
+  paper | list | next)
+    case $version in
+      paper) publish_paper ;;
+      list) gh release list --limit "$LIST_LIMIT" ;;
+      next) next_versions ;;
+    esac
+    exit 0
+    ;;
+esac
 
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
   die "invalid version '$version', expected X.Y.Z (e.g. 0.2.0)"
 readonly tag="v$version"
 readonly heading="## [$version]"
-
-cd "$(dirname "$0")"
-command -v gh >/dev/null || die "the GitHub CLI (gh) is required"
-gh auth status >/dev/null 2>&1 || die "gh is not logged in: run 'gh auth login'"
 
 # The section of the version in the changelog, without its heading.
 changelog_notes() {
