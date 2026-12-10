@@ -68,3 +68,23 @@ jobs:
 
       - name: Publish
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  assets:
+    name: Attach the pictograms and legends
+    needs: tests
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        # The SVG of assets/, as tests/test_assets.py checks them: the
+        # pictogram of each phenomenon, the legends in each language
+        run: |
+          (cd assets && zip -r "../aiodpc-assets-$TAG.zip" pictograms legends)
+          gh release upload "$TAG" "aiodpc-assets-$TAG.zip" --clobber

@@ -7,8 +7,9 @@ name = "aiodpc"
 dynamic = ["version"]
 description = "Async client for the Italian Civil Protection Department (DPC) alert and weather vigilance bulletins"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+# The fonts of the maps drawn as PNG are Noto, under the SIL Open Font License
+license = "MIT AND OFL-1.1"
+license-files = ["LICENSE", "src/aiodpc/fonts/OFL.txt"]
 authors = [{ name = "Webysther Sperandio" }]
 requires-python = ">=3.13"
 keywords = [
@@ -50,14 +51,19 @@ Issues = "https://github.com/webysther/aiodpc/issues"
 [project.optional-dependencies]
 # Strict DTOs of the raw DPC files (aiodpc.schema)
 schema = ["msgspec>=0.19"]
+# The maps drawn as PNG (aiodpc.raster)
+png = ["resvg-py>=0.5"]
 
 [dependency-groups]
 dev = [
+  # Checks that the fonts of the PNG have every text of the legends
+  "fonttools>=4.55",
   "msgspec>=0.19",
   "mypy>=1.15",
   "pytest>=8.3",
   "pytest-asyncio>=1.0",
   "pytest-cov>=6.0",
+  "resvg-py>=0.5",
   "ruff==0.14.4",
   # Certificates of the local HTTPS server standing in for DPC in the tests
   "trustme>=1.2",
@@ -79,7 +85,7 @@ path = "src/aiodpc/__init__.py"
 packages = ["src/aiodpc"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "README.md", "LICENSE"]
+include = ["src", "tests", "scripts", "assets", "README.md", "LICENSE"]
 
 [tool.ruff]
 target-version = "py313"
@@ -100,6 +106,7 @@ runtime-evaluated-decorators = ["dataclasses.dataclass"]
 
 [tool.ruff.lint.per-file-ignores]
 "examples/**" = [
+  "INP001", # scripts and a notebook, not a package
   "T201", # the tutorial prints its answers
 ]
 "docs/**/*.py" = [
@@ -110,6 +117,10 @@ runtime-evaluated-decorators = ["dataclasses.dataclass"]
 "data/{build,watch}.py" = [
   "INP001", # scripts, not a package
   "T201", # they print their progress and what they find
+]
+"scripts/*.py" = [
+  "INP001", # scripts, not a package
+  "T201", # they print what they write
 ]
 "src/aiodpc/i18n/{ar,bn,de,en,es,fr,hi,it,pt_br,ro,sq,uk,zh_hans}.py" = [
   "E501",   # one text per line, as translators read and search them
@@ -130,6 +141,11 @@ mypy_path = "src"
 [[tool.mypy.overrides]]
 # geojson-utils ships type hints but no py.typed marker.
 module = ["geojson_utils", "geojson_utils.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# fontTools, which checks the fonts of the PNG in the tests, has no type hints.
+module = ["fontTools", "fontTools.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

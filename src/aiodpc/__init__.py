@@ -16,6 +16,7 @@ from .const import (
     VIGILANCE_PAGE_URL,
 )
 from .discovery import BulletinIdSource, MapPageIdSource, TextFetcher
+from .drawing import MapFrame
 from .exceptions import (
     DpcConnectionError,
     DpcError,
@@ -47,8 +48,9 @@ from .models import (
     rome_date,
 )
 from .monitor import MonitoredLocation
+from .raster import ImageFormat
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 __all__ = [
     "ATTRIBUTION",
@@ -75,8 +77,10 @@ __all__ = [
     "DpcLocationError",
     "DpcNoDataError",
     "DpcParseError",
+    "ImageFormat",
     "Language",
     "Location",
+    "MapFrame",
     "MapPageIdSource",
     "MonitoredLocation",
     "Phenomenon",

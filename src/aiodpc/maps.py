@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, overload
 
 from .const import DEFAULT_PHENOMENA_RADIUS_KM
-from .models import CriticalityBulletin, VigilanceBulletin
+from .drawing import MapFrame, draw_criticality, draw_vigilance
+from .i18n import Language
+from .models import CriticalityBulletin, VigilanceBulletin, calendar_date
 from .parsers import (
     GeoJsonFeatures,
     check_phenomena_distance,
@@ -17,13 +19,14 @@ from .parsers import (
     parse_vigilance_day,
     parse_vigilance_id,
 )
+from .raster import ImageFormat, to_png
 
 if TYPE_CHECKING:
     import datetime as dt
     from collections.abc import Iterable
 
     from .compact import CompactCriticality, CompactVigilance
-    from .models import Location
+    from .models import Day, Location
 
 
 class CriticalityMap:
@@ -77,6 +80,60 @@ class CriticalityMap:
         :mod:`aiodpc.compact`.
         """
         return compact_criticality(self.id, self._days)
+
+    @overload
+    def draw(
+        self,
+        day: Day | dt.date,
+        *,
+        location: Location | None = ...,
+        frame: MapFrame = ...,
+        legend: Language | str | None = ...,
+        image_format: Literal[ImageFormat.SVG] = ...,
+    ) -> str | None: ...
+
+    @overload
+    def draw(
+        self,
+        day: Day | dt.date,
+        *,
+        location: Location | None = ...,
+        frame: MapFrame = ...,
+        legend: Language | str | None = ...,
+        image_format: Literal[ImageFormat.PNG],
+    ) -> bytes | None: ...
+
+    def draw(
+        self,
+        day: Day | dt.date,
+        *,
+        location: Location | None = None,
+        frame: MapFrame = MapFrame.ITALY,
+        legend: Language | str | None = Language.ENGLISH,
+        image_format: ImageFormat = ImageFormat.SVG,
+    ) -> str | bytes | None:
+        """Return the map of a day, as DPC draws its preview.
+
+        ``day`` is a date or ``Day.TODAY``; None when the bulletin does not
+        cover it. The map always exists, unlike the preview DPC publishes,
+        often blank. With a ``location``, a marker shows it; ``MapFrame.ZONE``
+        frames its alert zone. The legend of the levels and of the risks is in
+        the language of ``legend``, such as ``"it"``; ``None`` leaves it out.
+        SVG as text by default; ``ImageFormat.PNG`` as bytes, which needs
+        ``aiodpc[png]``. See :mod:`aiodpc.drawing` and :mod:`aiodpc.raster`.
+
+        Raises :class:`aiodpc.DpcLocationError` when the location is in no
+        zone of a map of its zone, ``ValueError`` for such a map without it,
+        or for a language aiodpc does not speak.
+        """
+        offset = (calendar_date(day) - self.published.date()).days
+        features = next(
+            (items for number, items in self._days if number == offset), None
+        )
+        if features is None:
+            return None
+        svg = draw_criticality(features, location=location, frame=frame, legend=legend)
+        return to_png(svg) if image_format is ImageFormat.PNG else svg
 
     def __repr__(self) -> str:
         """Return the representation of the map."""
@@ -151,6 +208,84 @@ class VigilanceMap:
         See :mod:`aiodpc.compact`.
         """
         return compact_vigilance(self.id, self._days)
+
+    @overload
+    def draw(
+        self,
+        day: Day | dt.date,
+        *,
+        location: Location | None = ...,
+        frame: MapFrame = ...,
+        radius_km: float | None = ...,
+        legend: Language | str | None = ...,
+        image_format: Literal[ImageFormat.SVG] = ...,
+    ) -> str | None: ...
+
+    @overload
+    def draw(
+        self,
+        day: Day | dt.date,
+        *,
+        location: Location | None = ...,
+        frame: MapFrame = ...,
+        radius_km: float | None = ...,
+        legend: Language | str | None = ...,
+        image_format: Literal[ImageFormat.PNG],
+    ) -> bytes | None: ...
+
+    def draw(
+        self,
+        day: Day | dt.date,
+        *,
+        location: Location | None = None,
+        frame: MapFrame = MapFrame.ITALY,
+        radius_km: float | None = None,
+        legend: Language | str | None = Language.ENGLISH,
+        image_format: ImageFormat = ImageFormat.SVG,
+    ) -> str | bytes | None:
+        """Return the map of a day, as DPC draws its preview.
+
+        ``day`` is a date or ``Day.TODAY``; None when the bulletin does not
+        cover it. The map always exists, even for the third day, for which DPC
+        publishes no preview. Each phenomenon is its pictogram, after those of
+        DPC (:mod:`aiodpc.pictograms`).
+
+        With a ``location``, a marker shows it, and ``radius_km`` draws the
+        circle of the phenomena of :meth:`at` around it; ``MapFrame.ZONE``
+        frames its alert zone and the circle. The legend of the precipitation
+        and of the phenomena on the map is in the language of ``legend``, such
+        as ``"it"``; ``None`` leaves it out. SVG as text by default;
+        ``ImageFormat.PNG`` as bytes, which needs ``aiodpc[png]``. See
+        :mod:`aiodpc.drawing` and :mod:`aiodpc.raster`.
+
+        Raises :class:`aiodpc.DpcLocationError` when the location is in no
+        zone of a map of its zone, ``ValueError`` for such a map, or a radius,
+        without it, for an invalid radius, or for a language aiodpc does not
+        speak.
+        """
+        if radius_km is not None:
+            radius_km = check_phenomena_distance(radius_km)
+        offset = (calendar_date(day) - self.date).days
+        files = next(
+            (
+                (zones, phenomena)
+                for number, zones, phenomena in self._days
+                if number == offset
+            ),
+            None,
+        )
+        if files is None:
+            return None
+        zones, phenomena = files
+        svg = draw_vigilance(
+            zones,
+            phenomena,
+            location=location,
+            frame=frame,
+            radius_km=radius_km,
+            legend=legend,
+        )
+        return to_png(svg) if image_format is ImageFormat.PNG else svg
 
     def __repr__(self) -> str:
         """Return the representation of the map."""

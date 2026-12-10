@@ -43,6 +43,14 @@ src/aiodpc/
   compact.py         a whole bulletin as numeric codes and a zone table
   parsers.py         pure parsing of the decoded GeoJSON, without I/O
   previews.py        the preview images of the maps: is_blank_preview(), without I/O
+  drawing.py         the maps of a day drawn as SVG, as DPC draws the previews,
+                     without I/O, with a legend; CriticalityMap.draw() and
+                     VigilanceMap.draw()
+  pictograms.py      the pictogram of each phenomenon as SVG, after the legend
+                     of DPC
+  legends.py         the layout of a legend: swatches and texts in columns
+  raster.py          a map as PNG (resvg, aiodpc[png]), with fonts/: Noto cut
+                     to the texts of the legends (scripts/fonts.py)
   models.py          frozen dataclasses and enums; exceptions.py
   discovery.py       the latest bulletin ID, from the DPC map pages
   urls.py, geo.py, const.py
@@ -53,7 +61,15 @@ src/aiodpc/
                      language, Translator in __init__.py
 tests/               pytest; tests/server.py is a local HTTPS server standing in for DPC
 examples/            tutorial.ipynb, the README tutorial with maps, saved with its
-                     outputs; it writes alert-map.png, the map of the README
+                     outputs; it writes alert-map.png, the map of the README;
+                     maps.py draws the other images of the README (the preview
+                     of DPC beside the drawn map, every pictogram)
+assets/              the pictograms and the legends in every language as SVG,
+                     written by scripts/assets.py and checked by
+                     tests/test_assets.py: write them again after changing a
+                     pictogram or a text; the release workflow attaches them
+scripts/             assets.py; fonts.py cuts the fonts of the PNG from Noto
+                     (again when a legend gains a character: tests/test_raster.py)
 docs/                data_dictionary.py writes data-dictionary.xlsx, the DPC data
                      model with numeric codes, from the tables of aiodpc
 docs/study/          the study of the DPC data (en.md, it.md) and measure.py,
@@ -71,7 +87,7 @@ CITATION.cff         how to cite aiodpc and the study (author: Webysther Sperand
 
 The public API is what `aiodpc/__init__.py` exports in `__all__`, plus the
 documented modules: `parsers`, `urls`, `geo`, `municipalities`, `discovery`,
-`schema`, `i18n`, `compact`, `previews`.
+`schema`, `i18n`, `compact`, `previews`, `drawing`, `pictograms`, `raster`.
 
 ## Checks
 
@@ -215,7 +231,8 @@ Facts that are easy to get wrong:
 - No magic numbers: a `Final` constant whose docstring says where its value
   comes from (see `MUNICIPALITY_RADIUS_KM`).
 - Parsing stays pure and I/O stays in the client: no network in `parsers`,
-  `maps`, `geo`, `municipalities` or `previews`.
+  `maps`, `geo`, `municipalities`, `previews`, `drawing`, `pictograms`,
+  `legends` or `raster`.
 - mypy strict, ruff with every rule. A `# noqa` or `# type: ignore[code]`
   needs a reason.
 - Comments explain why, not what.

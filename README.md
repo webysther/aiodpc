@@ -491,6 +491,143 @@ asyncio.run(main())
 2026-11-17: blank, ask again later
 ```
 
+### Drawn maps
+
+`CriticalityMap.draw()` and `VigilanceMap.draw()` draw the map of a day from
+the bulletin itself, so it exists even while the preview is blank, and for the
+vigilance of the day after tomorrow, which has no preview. The preview is a
+picture, made of pixels; the drawn map is made of vectors (SVG), in the
+projection, colors and pictograms of the preview, measured on it, and stays
+sharp at any size:
+
+![The vigilance preview of DPC for 14 November 2026 beside the map aiodpc draws from the same bulletin, with a detail of each enlarged four times](https://raw.githubusercontent.com/webysther/aiodpc/main/examples/vigilance-comparison.png)
+
+The map of Italy is the frame of the previews without their empty sea at the
+bottom, 700 × 800 pixels; `MapFrame.ZONE` frames the alert zone of a location
+instead. A `location` adds a marker, and `radius_km` the circle of the
+phenomena around it. Below the map, a legend tells the levels and the risks,
+or the precipitation and the phenomena on the map, in the language of
+`legend` (English by default, `None` for no legend). The map is SVG text by
+default, or PNG bytes with `image_format=ImageFormat.PNG`. `None` when the
+bulletin does not cover the day.
+
+```python
+import asyncio
+from pathlib import Path
+
+from aiodpc import Day, DpcClient, ImageFormat, Location, MapFrame
+
+
+async def main() -> None:
+    rome = Location(41.9, 12.5)
+    async with DpcClient() as dpc:
+        criticality = await dpc.get_criticality_map()
+        vigilance = await dpc.get_vigilance_map()
+    maps = {
+        "criticality.svg": criticality.draw(Day.TODAY),
+        "vigilance-rome.svg": vigilance.draw(
+            Day.AFTER_TOMORROW,
+            location=rome,
+            frame=MapFrame.ZONE,
+            radius_km=50,
+            legend="it",
+        ),
+        "criticality.png": criticality.draw(
+            Day.TODAY, image_format=ImageFormat.PNG
+        ),
+    }
+    for name, drawn in maps.items():
+        if drawn is None:
+            print(f"{name}: the bulletin does not cover the day")
+        elif isinstance(drawn, str):
+            Path(name).write_text(drawn, encoding="utf-8")
+            print(f"{name}: {len(drawn) // 1000} kB")
+        else:
+            Path(name).write_bytes(drawn)
+            print(f"{name}: {len(drawn) // 1000} kB")
+
+
+asyncio.run(main())
+```
+
+```text
+criticality.svg: 132 kB
+vigilance-rome.svg: 63 kB
+criticality.png: 432 kB
+```
+
+Drawing Italy takes under a second: draw it once and share it, as the
+bulletin, rather than once per location.
+
+A PNG needs `pip install "aiodpc[png]"`: it is drawn by
+[resvg](https://github.com/linebender/resvg), which has wheels for every
+platform of Home Assistant, twice the size of the map, sharp on the screens of
+phones. resvg draws a text only with a font that has its characters, and a
+server often has none, so aiodpc ships its own: Noto Sans with its Chinese,
+Arabic, Bengali and Devanagari families
+([SIL Open Font License](src/aiodpc/fonts/OFL.txt)), cut to the characters
+of the legends, about 600 kB. `aiodpc.raster.to_png()` draws any SVG of
+`aiodpc.drawing` as PNG.
+
+#### Pictograms and legends
+
+DPC draws the phenomena with pictograms that its files do not carry: a
+phenomenon is only a code and a position. aiodpc draws them again as vectors,
+after the [legend of DPC](https://raw.githubusercontent.com/pcm-dpc/DPC-Bollettini-Vigilanza-Meteorologica/master/files/legenda_bv_verticale.jpg),
+each outlined in white so that it reads on any color:
+
+|  | Code | Phenomenon |  | Code | Phenomenon |
+| :-: | --: | --- | :-: | --: | --- |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/scattered_rain.svg" width="32" alt=""> | 1 | Scattered or intermittent rain | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/ice_on_plains.svg" width="32" alt=""> | 21 | Widespread ice on the ground in the plains |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/widespread_rain.svg" width="32" alt=""> | 2 | Widespread and continuous rain | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/night_fog.svg" width="32" alt=""> | 30 | Widespread fog at night and early morning |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/light_snow.svg" width="32" alt=""> | 3 | Light or moderate snowfall | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/persistent_fog.svg" width="32" alt=""> | 31 | Widespread fog, persisting in the daytime |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/heavy_snow.svg" width="32" alt=""> | 4 | Heavy snowfall | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/moderate_sea.svg" width="32" alt=""> | 40 | Moderate sea |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/isolated_thunderstorms.svg" width="32" alt=""> | 5 | Isolated showers or thunderstorms | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/rough_sea.svg" width="32" alt=""> | 41 | Rough or very rough sea |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/scattered_thunderstorms.svg" width="32" alt=""> | 6 | Scattered showers or thunderstorms | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/high_sea.svg" width="32" alt=""> | 42 | High or very high sea |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/widespread_thunderstorms.svg" width="32" alt=""> | 7 | Widespread showers or thunderstorms | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/rising_waves.svg" width="32" alt=""> | 50 | Rising waves |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/strong_wind.svg" width="32" alt=""> | 10 | Strong wind | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/falling_waves.svg" width="32" alt=""> | 51 | Falling waves |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/gale.svg" width="32" alt=""> | 11 | Gale | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/high_temperatures.svg" width="32" alt=""> | 60 | High or noticeably rising temperatures |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/storm.svg" width="32" alt=""> | 12 | Storm | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/very_high_temperatures.svg" width="32" alt=""> | 61 | Very high or sharply rising temperatures |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/frequent_gusts.svg" width="32" alt=""> | 13 | Frequent gusts | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/low_temperatures.svg" width="32" alt=""> | 62 | Low or noticeably falling temperatures |
+| <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/ice_on_hills.svg" width="32" alt=""> | 20 | Widespread ice on the ground in the hills | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/assets/pictograms/very_low_temperatures.svg" width="32" alt=""> | 63 | Very low or sharply falling temperatures |
+
+Here every one of them is on the zones of 14 November 2026, with its legend:
+a demonstration, not a bulletin.
+
+![Every pictogram on the zones of the vigilance of 14 November 2026, with the legend in English](https://raw.githubusercontent.com/webysther/aiodpc/main/examples/every-phenomenon.png)
+
+`aiodpc.pictograms.pictogram(type)` gives the pictogram of a
+`PhenomenonType` (a gray disc for `None`, the type of a code aiodpc does not
+know), and its `svg(size)` a document of `size` pixels.
+`aiodpc.drawing.draw_legend(kind, language)` draws the whole legend of the map
+of a bulletin on its own, every phenomenon included, such as to show beside
+the previews of DPC, which have none:
+
+```python
+from pathlib import Path
+
+from aiodpc import BulletinKind, PhenomenonType
+from aiodpc.drawing import draw_legend
+from aiodpc.pictograms import pictogram
+
+for phenomenon_type in PhenomenonType:
+    Path(f"{phenomenon_type}.svg").write_text(
+        pictogram(phenomenon_type).svg(48), encoding="utf-8"
+    )
+for kind in BulletinKind:
+    Path(f"{kind}-legend.svg").write_text(draw_legend(kind, "it"), encoding="utf-8")
+print(f"{len(PhenomenonType)} pictograms and {len(BulletinKind)} legends")
+```
+
+```text
+24 pictograms and 2 legends
+```
+
+The same files, for every language, are in
+[`assets/`](https://github.com/webysther/aiodpc/tree/main/assets) and attached
+to each release: `aiodpc-assets-vX.Y.Z.zip`, with
+`pictograms/<type>.svg` and `legends/<bulletin>.<language>.svg`.
+
 ### Municipality
 
 With `dpc.location(41.9, 12.5, municipality="Roma")` or
@@ -651,6 +788,11 @@ the third quarter of 2026.
 - `aiodpc.urls`: URLs of the bulletin files.
 - `aiodpc.previews`: `is_blank_preview()`, whether a preview of a map,
   downloaded by other means, is blank.
+- `aiodpc.drawing`: `draw_criticality()` and `draw_vigilance()`, the maps of
+  a day from its decoded GeoJSON, and the measured constants they draw with.
+- `aiodpc.pictograms`: the pictogram of each `PhenomenonType`, as SVG.
+- `aiodpc.raster`: `to_png()`, an SVG of `aiodpc.drawing` as PNG
+  (`aiodpc[png]`).
 - `aiodpc.discovery`: the latest bulletin ID is read from the DPC map pages by
   default (`MapPageIdSource`); implement `BulletinIdSource` to use another
   source.
@@ -696,6 +838,26 @@ To run the tutorial notebook again with today's bulletins (it also writes
 ```bash
 pip install --editable . --group notebook
 jupyter nbconvert --to notebook --execute --inplace examples/tutorial.ipynb
+```
+
+To draw the other images of the README again, from the archive of DPC, and
+the files of `assets/` from the drawing of aiodpc (`tests/test_assets.py`
+fails until they are):
+
+```bash
+pip install --editable ".[png]" pillow
+python examples/maps.py
+python scripts/assets.py
+```
+
+The fonts of the PNG are cut from the variable fonts of
+[Google Fonts](https://github.com/google/fonts) (`ofl/notosans*`); cut them
+again when a legend gains a character (`tests/test_raster.py` fails until
+then):
+
+```bash
+pip install fonttools
+python scripts/fonts.py FOLDER_OF_THE_FONTS
 ```
 
 The tests never reach DPC: a local HTTPS server answers for the DPC hosts.

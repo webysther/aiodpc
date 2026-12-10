@@ -5,6 +5,34 @@ All notable changes to aiodpc. The format follows
 [Semantic Versioning](https://semver.org/): before 1.0, a minor version may
 change the API.
 
+## [0.10.0] - Unreleased
+
+### Added
+
+- `CriticalityMap.draw()` and `VigilanceMap.draw()`: the map of a day drawn
+  from the bulletin, so it exists while DPC publishes the preview blank, and
+  for the vigilance of the day after tomorrow, which has no preview. In
+  vectors (SVG), with the Web Mercator projection, colors, borders and
+  patterns of the previews, measured on them: stripes where the map shows the
+  hydrogeological risk, dots for thunderstorms. The map of Italy is the frame
+  of the previews without their empty sea at the bottom (700 by 800 pixels);
+  `MapFrame.ZONE` frames the alert zone of a location. A `location` adds a
+  marker, and `radius_km` the circle of the phenomena. Below the map, a legend
+  of the levels and the risks, or of the precipitation and the phenomena on
+  the map, in any language of aiodpc (`legend`, English by default).
+  `aiodpc.drawing` draws from the decoded GeoJSON of a day.
+- `image_format=ImageFormat.PNG` draws a map as PNG, with `aiodpc[png]`
+  (resvg) and the fonts aiodpc ships for the legends of every language: Noto,
+  cut to their characters (SIL Open Font License). `aiodpc.raster.to_png()`
+  draws any SVG of `aiodpc.drawing`.
+- `aiodpc.pictograms`: the pictogram of each phenomenon, drawn again as a
+  vector after the legend of DPC, which the files of the bulletin do not
+  carry, to draw on the maps and to use as icons.
+- `aiodpc.drawing.draw_legend()`: the whole legend of the map of a bulletin,
+  every phenomenon included, to show beside the previews of DPC, which have
+  none. The pictograms and the legends in every language are in `assets/`,
+  and attached to each release.
+
 ## [0.9.0] - 2026-11-16
 
 The compact bulletins are JSON only: one document per bulletin, on a single
@@ -268,6 +296,7 @@ First release.
   `DpcLocationError`.
 - Pure parsing functions, no Home Assistant dependency, fully typed.
 
+[0.10.0]: https://github.com/webysther/aiodpc/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/webysther/aiodpc/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/webysther/aiodpc/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/webysther/aiodpc/compare/v0.6.0...v0.7.0
