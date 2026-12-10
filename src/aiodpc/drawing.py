@@ -9,8 +9,11 @@ measured on them: the criticality previews of ``20261114_1424`` and
 ``20261114`` and ``20260820`` (heavy and very heavy precipitation).
 
 A map shows the whole of Italy, in the pixels of the previews, or the alert
-zone of a location (:class:`MapFrame`), and can mark the location and, on the
-vigilance map, the radius of the phenomena around it. The phenomena are drawn
+zone, the province or the region of a location (:class:`MapFrame`), and can
+mark the location and, on the vigilance map, the radius of the phenomena
+around it. The province and region come from the territory of ISTAT, which
+aioistat bundles (:mod:`aiodpc.areas`), and their border is drawn over the
+zones, which do not follow it. The phenomena are drawn
 with the pictograms of :mod:`aiodpc.pictograms`, after those of DPC, which its
 files do not carry: a phenomenon is only a code (``id_fenomeno``) and a
 position.
@@ -21,7 +24,8 @@ the precipitation and the phenomena on the vigilance map.
 :func:`draw_legend` draws the whole legend of a bulletin on its own, to show
 beside the previews of DPC, which have none.
 
-Drawing is pure, without I/O. Get the maps from
+Drawing is pure, without I/O but for the territory of aioistat, which the
+province and region frames read once. Get the maps from
 :meth:`aiodpc.CriticalityMap.draw` and :meth:`aiodpc.VigilanceMap.draw`, as
 SVG or PNG; :mod:`aiodpc.raster` draws an SVG of this module as PNG.
 """
@@ -33,6 +37,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
+from .areas import outline_of, province_of
 from .exceptions import DpcLocationError, DpcParseError
 from .geo import EARTH_RADIUS_KM
 from .i18n import Language, Translator
@@ -51,6 +56,7 @@ from .parsers import (
     SUMMARY_PROPERTY,
     _contains,
     _features,
+    _municipalities,
     _position,
     _precipitation,
     parse_assessment,
@@ -59,6 +65,8 @@ from .pictograms import BOX, pictogram
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
+
+    from aioistat import Outline
 
     from .models import Location
     from .parsers import _Feature
@@ -187,6 +195,11 @@ RADIUS_DASH: Final = "6 4"
 """Dashes of the line of the radius, in pixels: a limit, not a border."""
 
 RADIUS_FILL_OPACITY: Final = 0.08
+
+AREA_BORDER_COLOR: Final = "#000"
+AREA_BORDER_WIDTH: Final = 3.5
+"""Width of the border of the province or region of a frame, in pixels:
+wider and darker than the borders of the zones, which cross it."""
 """Opacity of the blue within the radius: the zones still show through."""
 
 _INVALID_GEOMETRY: Final = "DPC GeoJSON has an invalid zone geometry"
@@ -204,6 +217,12 @@ class MapFrame(StrEnum):
     frame without the empty sea at their bottom (700 by 800 pixels)."""
     ZONE = "zone"
     """The alert zone of the location, of the bulletin of the map."""
+    PROVINCE = "province"
+    """The province of the location, as ISTAT counts them, with its border.
+    Its minor islands, under 100 km², are framed only when the location is
+    on one."""
+    REGION = "region"
+    """The region of the location, with its border, framed as the province."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,17 +294,21 @@ def draw_criticality(
     :class:`aiodpc.parsers.GeoJsonFeatures`. Each zone is in the color of its
     level, with the marks of the risk the map shows there. With a
     ``location``, a marker shows it; :attr:`MapFrame.ZONE` frames its alert
-    zone, and needs it. Below the map, the legend of the levels and of the
+    zone, :attr:`MapFrame.PROVINCE` and :attr:`MapFrame.REGION` its province
+    or region, and need it. Below the map, the legend of the levels and of the
     marks of the risks is in the language of ``legend``, a
     :class:`aiodpc.Language` or a tag such as ``"it"``; ``None`` leaves it out.
 
     Raises :class:`aiodpc.DpcLocationError` when the zone to frame contains
-    no location, :class:`aiodpc.DpcParseError` for a file of an unexpected
-    shape, ``ValueError`` for a language aiodpc does not speak.
+    no location, or the location is in no province of Italy,
+    :class:`aiodpc.DpcParseError` for a file of an unexpected shape,
+    ``ValueError`` for a frame without a location or a language aiodpc does
+    not speak.
     """
     translate = None if legend is None else Translator(legend)
     features = _features(geojson)
-    canvas = _canvas(features, location, frame)
+    area = _area(features, location, frame)
+    canvas = _canvas(features, location, frame, area=area)
     patterns: dict[str, str] = {}
     zones = []
     for feature in features:
@@ -305,7 +328,7 @@ def draw_criticality(
         canvas,
         definitions=patterns.values(),
         zones=zones,
-        overlays=_marker(canvas, location),
+        overlays=[*_area_border(canvas, area), *_marker(canvas, location)],
         legend=sections,
     )
 
@@ -329,14 +352,16 @@ def draw_vigilance(
     With a ``location``, a marker shows it, and ``radius_km`` draws the circle
     of that radius around it, such as the distance of the phenomena of
     :meth:`aiodpc.VigilanceMap.at`. :attr:`MapFrame.ZONE` frames the alert zone
-    of the location and the circle, and needs the location. Below the map,
-    the legend of the precipitation and of the phenomena on the map is in the
-    language of ``legend``, a :class:`aiodpc.Language` or a tag such as
-    ``"it"``; ``None`` leaves it out.
+    of the location and the circle, :attr:`MapFrame.PROVINCE` and
+    :attr:`MapFrame.REGION` its province or region, and need the location.
+    Below the map, the legend of the precipitation and of the phenomena on
+    the map is in the language of ``legend``, a :class:`aiodpc.Language` or a
+    tag such as ``"it"``; ``None`` leaves it out.
 
     Raises :class:`aiodpc.DpcLocationError` when the zone to frame contains
-    no location, :class:`aiodpc.DpcParseError` for a file of an unexpected
-    shape, ``ValueError`` for a radius without a location or not above 0, or
+    no location, or the location is in no province of Italy,
+    :class:`aiodpc.DpcParseError` for a file of an unexpected shape,
+    ``ValueError`` for a radius without a location or not above 0, or
     for a language aiodpc does not speak.
     """
     if radius_km is not None and (location is None or not radius_km > 0):
@@ -349,7 +374,8 @@ def draw_vigilance(
         if location is not None and radius_km is not None
         else None
     )
-    canvas = _canvas(features, location, frame, circle=circle)
+    area = _area(features, location, frame)
+    canvas = _canvas(features, location, frame, area=area, circle=circle)
     drawn_zones = []
     for feature in features:
         color = PRECIPITATION_COLORS.get(_precipitation(feature.properties))
@@ -359,6 +385,7 @@ def draw_vigilance(
     shown = _shown_phenomena(canvas, _features(phenomena))
     kinds = sorted({code for code, _point in shown})
     overlays = [
+        *_area_border(canvas, area),
         *(() if circle is None else (_radius(canvas, *circle),)),
         *(_pictogram_use(code, x, y, PICTOGRAM_SIZE) for code, (x, y) in shown),
         *_marker(canvas, location),
@@ -472,25 +499,72 @@ def _distance_to_line(point: Point, start: Point, end: Point) -> float:
     return abs((y2 - y1) * (x - x1) - (x2 - x1) * (y - y1)) / length
 
 
+def _area(
+    features: Sequence[_Feature], location: Location | None, frame: MapFrame
+) -> Outline | None:
+    """Return the outline of the province or region of a frame; None for others.
+
+    The other municipalities of the alert zone of the location choose among
+    the homonyms of its municipality.
+    """
+    if frame not in {MapFrame.PROVINCE, MapFrame.REGION}:
+        return None
+    location = _needed(location, frame)
+    zone = next((item for item in features if _contains(item, location)), None)
+    province = province_of(
+        location, () if zone is None else _municipalities(zone.properties)
+    )
+    return outline_of(province if frame is MapFrame.PROVINCE else province.region)
+
+
+def _needed(location: Location | None, frame: MapFrame) -> Location:
+    """Return the location a frame other than Italy needs."""
+    if location is None:
+        msg = f"A map of the {frame} of a location needs the location"
+        raise ValueError(msg)
+    return location
+
+
 def _canvas(
     features: Sequence[_Feature],
     location: Location | None,
     frame: MapFrame,
     *,
+    area: Outline | None = None,
     circle: tuple[float, float, float] | None = None,
 ) -> _Canvas:
-    """Return the canvas of a frame: Italy, or the zone of the location."""
+    """Return the canvas of a frame: Italy, or the zone or area of the location.
+
+    The area, a province or region, is framed without its minor islands, and
+    with the location, which may be on one.
+    """
     if frame is MapFrame.ITALY:
         return ITALY_CANVAS
-    if location is None:
-        msg = "A map of the zone of a location needs the location"
-        raise ValueError(msg)
+    location = _needed(location, frame)
+    if area is not None:
+        extent = area.extent(minor_islands=False)
+        corners = [
+            _mercator(extent.south, extent.west),
+            _mercator(extent.north, extent.east),
+            _mercator(location.latitude, location.longitude),
+        ]
+    else:
+        corners = _zone_corners(features, location)
+    if circle is not None:
+        corners += _circle_box(*circle)
+    xs = [x for x, _ in corners]
+    ys = [y for _, y in corners]
+    return _Canvas.around(min(xs), min(ys), max(xs), max(ys))
+
+
+def _zone_corners(features: Sequence[_Feature], location: Location) -> list[Point]:
+    """Return the positions of the alert zone of a location, in Web Mercator."""
     zone = next((item for item in features if _contains(item, location)), None)
     if zone is None:
         msg = "The location is not inside any DPC alert zone"
         raise DpcLocationError(msg)
     try:
-        corners = [
+        return [
             _mercator(latitude, longitude)
             for longitude, latitude, *_ in (
                 position for ring in _rings(zone.geometry) for position in ring
@@ -498,11 +572,18 @@ def _canvas(
         ]
     except _GEOMETRY_ERRORS as err:
         raise DpcParseError(_INVALID_GEOMETRY) from err
-    if circle is not None:
-        corners += _circle_box(*circle)
-    xs = [x for x, _ in corners]
-    ys = [y for _, y in corners]
-    return _Canvas.around(min(xs), min(ys), max(xs), max(ys))
+
+
+def _area_border(canvas: _Canvas, area: Outline | None) -> tuple[str, ...]:
+    """Return the border of the province or region of a frame, if any."""
+    if area is None:
+        return ()
+    path_data = _path_data(canvas, area.to_geojson())
+    return (
+        f'<path d="{path_data}" fill="none" stroke="{AREA_BORDER_COLOR}"'
+        f' stroke-width="{AREA_BORDER_WIDTH}" stroke-linejoin="round"'
+        ' stroke-linecap="round"/>',
+    )
 
 
 def _circle_box(latitude: float, longitude: float, radius_km: float) -> list[Point]:

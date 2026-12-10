@@ -7,7 +7,10 @@ aiodpc is an async Python client (asyncio, aiohttp) for the open data of the
 Italian Civil Protection Department (DPC): the criticality bulletin (alert
 levels for hydraulic, hydrogeological and thunderstorm risk) and the weather
 vigilance bulletin (precipitation and phenomena). It is fully typed, has no
-Home Assistant dependency and is published to PyPI.
+Home Assistant dependency and is published to PyPI. The territory of ISTAT
+(the province and region of a location, their outlines) comes from
+[aioistat](https://github.com/webysther/aio-istat), by the same maintainer,
+always offline: its bundled files, never SITUAS.
 
 Its main user is the Home Assistant integration
 [DPC Alert](https://github.com/caiosweet/Home-Assistant-custom-components-DPC-Alert),
@@ -54,7 +57,9 @@ src/aiodpc/
   models.py          frozen dataclasses and enums; exceptions.py
   discovery.py       the latest bulletin ID, from the DPC map pages
   urls.py, geo.py, const.py
-  municipalities.py  other names of municipalities (South Tyrol)
+  municipalities.py  other names of municipalities (South Tyrol, misspellings)
+  areas.py           the province and region of a location, and their outline,
+                     from the territory of ISTAT bundled with aioistat (offline)
   schema.py          optional strict DTOs of the raw files (extra "schema", msgspec)
   i18n/              a text for every value of the models in each Language:
                      translation.py (Language, Translation), one module per
@@ -233,8 +238,9 @@ Facts that are easy to get wrong:
 - No magic numbers: a `Final` constant whose docstring says where its value
   comes from (see `MUNICIPALITY_RADIUS_KM`).
 - Parsing stays pure and I/O stays in the client: no network in `parsers`,
-  `maps`, `geo`, `municipalities`, `previews`, `drawing`, `pictograms`,
-  `legends` or `raster`.
+  `maps`, `geo`, `municipalities`, `areas`, `previews`, `drawing`,
+  `pictograms`, `legends` or `raster`. `areas` reads the files bundled with
+  aioistat once (about 0.2 s), and never creates an online `IstatClient`.
 - mypy strict, ruff with every rule. A `# noqa` or `# type: ignore[code]`
   needs a reason.
 - Comments explain why, not what.

@@ -39,6 +39,8 @@ classifiers = [
 dependencies = [
   "aiohttp>=3.10",
   "geojson-utils>=0.0.3,<0.1",
+  # The territory of ISTAT, offline: the region and province frames of the maps
+  "aioistat>=0.1.0,<0.2",
   # zoneinfo needs a time zone database; Windows has none built in.
   "tzdata; sys_platform == 'win32'",
 ]

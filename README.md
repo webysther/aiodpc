@@ -504,7 +504,11 @@ sharp at any size:
 
 The map of Italy is the frame of the previews without their empty sea at the
 bottom, 700 × 800 pixels; `MapFrame.ZONE` frames the alert zone of a location
-instead. A `location` adds a marker, and `radius_km` the circle of the
+instead, and `MapFrame.PROVINCE` and `MapFrame.REGION` its province or region,
+with their border, which the zones do not follow. The province is found by the
+municipality of the location, or by its coordinates, in the territory of
+ISTAT that [aioistat](https://pypi.org/project/aioistat/) bundles: offline,
+read once. A `location` adds a marker, and `radius_km` the circle of the
 phenomena around it. Below the map, a legend tells the levels and the risks,
 or the precipitation and the phenomena on the map, in the language of
 `legend` (English by default, `None` for no legend). The map is SVG text by
@@ -532,6 +536,11 @@ async def main() -> None:
             radius_km=50,
             legend="it",
         ),
+        "criticality-lazio.svg": criticality.draw(
+            Day.TODAY,
+            location=Location(41.9, 12.5, "Roma"),
+            frame=MapFrame.REGION,
+        ),
         "criticality.png": criticality.draw(
             Day.TODAY, image_format=ImageFormat.PNG
         ),
@@ -553,6 +562,7 @@ asyncio.run(main())
 ```text
 criticality.svg: 132 kB
 vigilance-rome.svg: 63 kB
+criticality-lazio.svg: 87 kB
 criticality.png: 432 kB
 ```
 
@@ -809,7 +819,11 @@ license. Applications showing the data must credit:
 
 > Dipartimento della Protezione Civile – Presidenza del Consiglio dei Ministri
 
-The text is available as `aiodpc.ATTRIBUTION`.
+The text is available as `aiodpc.ATTRIBUTION`. The maps of a province or
+region also show the boundaries of ISTAT, also under CC BY 4.0, which must be
+credited as `aioistat.BOUNDARIES_ATTRIBUTION`:
+
+> ISTAT - Istituto Nazionale di Statistica, Confini delle unità amministrative a fini statistici
 
 This project is not affiliated with or endorsed by DPC. The bulletins are
 official, but this library is not: for safety decisions, always refer to

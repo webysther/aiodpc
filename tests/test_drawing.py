@@ -18,7 +18,9 @@ from aiodpc import (
     VigilanceMap,
 )
 from aiodpc.drawing import (
+    AREA_BORDER_WIDTH,
     BORDER_WIDTH,
+    HEIGHT,
     ITALY_CANVAS,
     ITALY_HEIGHT,
     MARKER_SYMBOL,
@@ -280,6 +282,99 @@ def test_frame_of_the_zone_with_invalid_geometry() -> None:
 
     with pytest.raises(DpcParseError, match="invalid zone geometry"):
         draw_criticality(geojson, location=ROME, frame=MapFrame.ZONE)
+
+
+def size(svg: str) -> tuple[int, int]:
+    """Return the width and height of a map."""
+    root = parse(svg)
+    return int(root.get("width", "")), int(root.get("height", ""))
+
+
+@pytest.mark.parametrize("frame", [MapFrame.PROVINCE, MapFrame.REGION])
+def test_frame_of_the_province_and_region(frame: MapFrame) -> None:
+    """Test that a map of a province or region frames it, with its border."""
+    svg = draw_criticality(
+        load_json("criticality_today.json"),
+        location=Location(ROME.latitude, ROME.longitude, "Roma"),
+        frame=frame,
+        legend=None,
+    )
+
+    border, marker = overlays(svg)
+    assert border.get("fill") == "none"
+    assert border.get("stroke-width") == str(AREA_BORDER_WIDTH)
+    assert marker.get("d") == MARKER_SYMBOL
+    # As large as fits in the previews
+    width, height = size(svg)
+    assert width == WIDTH or height == HEIGHT
+
+
+def test_frame_of_the_region_is_larger_than_its_province() -> None:
+    """Test that the same pixels of a region frame cover more ground."""
+    zones = load_json("vigilance_oggi.json")
+    phenomena = load_json("phenomena_oggi.json")
+
+    def radius(frame: MapFrame) -> float:
+        svg = draw_vigilance(
+            zones, phenomena, location=ROME, frame=frame, radius_km=10, legend=None
+        )
+        circle = overlays(svg).find(f"{SVG}circle")
+        assert circle is not None
+        return float(circle.get("r", ""))
+
+    # 10 km: Lazio is larger than the province of Rome, which is larger than
+    # the alert zone of Rome
+    assert radius(MapFrame.REGION) < radius(MapFrame.PROVINCE) < radius(MapFrame.ZONE)
+
+
+def test_frame_of_a_province_holds_its_location_on_a_minor_island() -> None:
+    """Test that the minor islands of a province are framed for a location on one."""
+    geojson = load_json("criticality_today.json")
+    agrigento = draw_criticality(
+        geojson,
+        location=Location(37.3111, 13.5765, "Agrigento"),
+        frame=MapFrame.PROVINCE,
+        legend=None,
+    )
+    lampedusa = draw_criticality(
+        geojson,
+        location=Location(35.5070, 12.6050, "Lampedusa e Linosa"),
+        frame=MapFrame.PROVINCE,
+        legend=None,
+    )
+
+    # Without Lampedusa the province is wide; with it, tall
+    assert size(agrigento)[0] == WIDTH
+    assert size(agrigento)[1] < HEIGHT
+    assert size(lampedusa)[1] == HEIGHT
+
+
+def test_frame_of_the_region_holds_the_radius() -> None:
+    """Test the border, the circle and the marker of a vigilance map of a region."""
+    svg = draw_vigilance(
+        load_json("vigilance_oggi.json"),
+        load_json("phenomena_oggi.json"),
+        location=ROME,
+        frame=MapFrame.REGION,
+        radius_km=50,
+        legend=None,
+    )
+
+    drawn = overlays(svg)
+    assert drawn[0].get("stroke-width") == str(AREA_BORDER_WIDTH)
+    assert drawn[1].tag == f"{SVG}circle"
+    assert drawn[-1].get("d") == MARKER_SYMBOL
+
+
+@pytest.mark.parametrize("frame", [MapFrame.PROVINCE, MapFrame.REGION])
+def test_frame_of_an_area_needs_a_location_in_italy(frame: MapFrame) -> None:
+    """Test the errors of a map of the province or region of a location."""
+    geojson = load_json("criticality_today.json")
+
+    with pytest.raises(ValueError, match=f"map of the {frame} of a location needs"):
+        draw_criticality(geojson, frame=frame)
+    with pytest.raises(DpcLocationError, match="not inside any province"):
+        draw_criticality(geojson, location=PARIS, frame=frame)
 
 
 def test_simplify() -> None:

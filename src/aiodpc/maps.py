@@ -117,8 +117,10 @@ class CriticalityMap:
         ``day`` is a date or ``Day.TODAY``; None when the bulletin does not
         cover it. The map always exists, unlike the preview DPC publishes,
         often blank. With a ``location``, a marker shows it; ``MapFrame.ZONE``
-        frames its alert zone. The legend of the levels and of the risks is in
-        the language of ``legend``, such as ``"it"``; ``None`` leaves it out.
+        frames its alert zone, ``MapFrame.PROVINCE`` and ``MapFrame.REGION``
+        its province or region, with their border. The legend of the levels
+        and of the risks is in the language of ``legend``, such as ``"it"``;
+        ``None`` leaves it out.
         SVG as text by default; ``ImageFormat.PNG`` as bytes, which needs
         ``aiodpc[png]``. See :mod:`aiodpc.drawing` and :mod:`aiodpc.raster`.
 
@@ -252,11 +254,12 @@ class VigilanceMap:
 
         With a ``location``, a marker shows it, and ``radius_km`` draws the
         circle of the phenomena of :meth:`at` around it; ``MapFrame.ZONE``
-        frames its alert zone and the circle. The legend of the precipitation
-        and of the phenomena on the map is in the language of ``legend``, such
-        as ``"it"``; ``None`` leaves it out. SVG as text by default;
-        ``ImageFormat.PNG`` as bytes, which needs ``aiodpc[png]``. See
-        :mod:`aiodpc.drawing` and :mod:`aiodpc.raster`.
+        frames its alert zone and the circle, ``MapFrame.PROVINCE`` and
+        ``MapFrame.REGION`` its province or region, with their border. The
+        legend of the precipitation and of the phenomena on the map is in the
+        language of ``legend``, such as ``"it"``; ``None`` leaves it out. SVG
+        as text by default; ``ImageFormat.PNG`` as bytes, which needs
+        ``aiodpc[png]``. See :mod:`aiodpc.drawing` and :mod:`aiodpc.raster`.
 
         Raises :class:`aiodpc.DpcLocationError` when the location is in no
         zone of a map of its zone, ``ValueError`` for such a map, or a radius,

@@ -5,6 +5,26 @@ All notable changes to aiodpc. The format follows
 [Semantic Versioning](https://semver.org/): before 1.0, a minor version may
 change the API.
 
+## [0.11.0] - Unreleased
+
+### Added
+
+- `MapFrame.PROVINCE` and `MapFrame.REGION`: the drawn maps frame the
+  province or region of a location, with its border, which the alert zones do
+  not follow. The minor islands of the area, under 100 km², are framed only
+  when the location is on one, such as Lampedusa for Agrigento.
+- `aiodpc.areas`: the province of a location (`province_of()`), by its
+  municipality as DPC writes it, the other municipalities of its zone
+  choosing among homonyms, or else by its coordinates; and the outline of a
+  province or region (`outline_of()`). The former provinces of
+  Friuli-Venezia Giulia, which ISTAT still counts, are provinces.
+
+### Changed
+
+- aiodpc depends on [aioistat](https://pypi.org/project/aioistat/) 0.1, the
+  territory of ISTAT, used offline only: it bundles the municipalities,
+  provinces and regions, and their boundaries (356 kB).
+
 ## [0.10.0] - 2026-12-10
 
 ### Added
@@ -301,6 +321,7 @@ First release.
   `DpcLocationError`.
 - Pure parsing functions, no Home Assistant dependency, fully typed.
 
+[0.11.0]: https://github.com/webysther/aiodpc/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/webysther/aiodpc/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/webysther/aiodpc/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/webysther/aiodpc/compare/v0.7.0...v0.8.0
