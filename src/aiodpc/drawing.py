@@ -1134,14 +1134,19 @@ def _svg(
     definitions = list(definitions)
     if legend:
         laid_out = lay_out(legend, LEGEND_WIDTH)
-        scale = width / LEGEND_WIDTH
+        # As the document writes it: the legend is drawn at that scale
+        scale = float(f"{width / LEGEND_WIDTH:.4g}")
         legend_height = math.ceil(laid_out.height * scale)
         shrink = min(1.0, (HEIGHT - legend_height) / drawing.height)
         shrink = max(shrink, SMALLEST_MAP_SHARE)
+        # Where the document writes it, below the map
+        top = round(drawing.height * shrink, PATH_DECIMALS)
+        bottom = math.ceil(drawing.height * shrink) + legend_height
         below = (
-            f'<g transform="translate(0 {_pixels(drawing.height * shrink)})'
+            f'<g transform="translate(0 {_pixels(top)})'
             f' scale({scale:.4g})" {TEXT_STYLE}>'
-            f'<rect class="paper" width="{LEGEND_WIDTH}" height="{laid_out.height}"'
+            f'<rect class="paper" width="{LEGEND_WIDTH}"'
+            f' height="{_paper_height(top, bottom, scale):g}"'
             ' fill="#fff"/>'
             f'<path class="border" d="M0 .25H{LEGEND_WIDTH}" stroke="{BORDER_COLOR}"'
             f' stroke-opacity="{BORDER_OPACITY}" stroke-width=".5"/>'
@@ -1174,6 +1179,16 @@ def _svg(
         map_body + below,
         shown=(round(width * shown), round(height * shown)),
     )
+
+
+def _paper_height(top: float, bottom: int, scale: float) -> float:
+    """Return the height of the paper of the legend, in its pixels, to the tenth.
+
+    From its ``top`` down to the ``bottom`` of the document, whose height
+    rounds up those of the map and of the legend: the zones of a zone frame
+    that go on below the map would show in the pixels left below the legend.
+    """
+    return math.ceil((bottom - top) / scale * 10) / 10
 
 
 def _pixels(pixels: float) -> str:

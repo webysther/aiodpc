@@ -7,6 +7,13 @@ change the API.
 
 ## [Unreleased]
 
+### Fixed
+
+- The paper of the legend of a drawn map goes down to the bottom of the
+  image: a map of a zone that is not shrunk to leave the legend room showed
+  pieces of the borders of the zones below it, in the last pixels of the
+  image. The legend is laid out at the scale the SVG writes, to four digits.
+
 ## [0.13.0] - 2026-12-11
 
 ### Added

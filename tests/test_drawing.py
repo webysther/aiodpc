@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
-import math
+import re
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -280,6 +280,36 @@ def test_frame_of_the_zone_holds_the_radius() -> None:
     assert float(circle.get("r", "")) < WIDTH / 2
 
 
+def test_legend_paper_reaches_the_bottom() -> None:
+    """Test that the paper of the legend covers the map to the bottom.
+
+    The document rounds up the heights of the map and of the legend: the
+    zones of a zone frame go on below the map, and a map that does not
+    shrink is not clipped, so they would show in the pixels left below.
+    """
+    zones = load_json("vigilance_oggi.json")
+    phenomena = load_json("phenomena_oggi.json")
+    for svg in (
+        draw_vigilance(zones, phenomena, legend="pt-BR"),
+        draw_vigilance(zones, phenomena, location=ROME, frame=MapFrame.ZONE),
+        draw_criticality(
+            load_json("criticality_today.json"), location=ROME, frame=MapFrame.ZONE
+        ),
+    ):
+        root = parse(svg)
+        legend = legend_group(root)
+        placed = re.fullmatch(
+            r"translate\(0 ([\d.]+)\) scale\(([\d.]+)\)", legend.get("transform", "")
+        )
+        assert placed is not None
+        top, scale = map(float, placed.groups())
+        paper = float(child(legend, "rect").get("height", ""))
+
+        assert top + paper * scale >= float(root.get("height", ""))
+    # Among them, a map that does not shrink, without a clip
+    assert "clip-path" not in map_group(parse(svg)).attrib
+
+
 def test_frame_of_the_zone_needs_a_location_in_a_zone() -> None:
     """Test the errors of a map of the zone of a location."""
     geojson = load_json("criticality_today.json")
@@ -509,7 +539,8 @@ def test_legend_of_the_criticality_map() -> None:
     background = legend.find(f"{SVG}rect")
     assert background is not None
     scale = WIDTH / LEGEND_WIDTH
-    legend_height = math.ceil(scale * int(background.get("height", "")))
+    # Its paper goes down to the bottom of the document, rounded up to the tenth
+    legend_height = round(scale * float(background.get("height", "")))
     assert background.get("width") == str(LEGEND_WIDTH)
     # No taller than the previews: the map shrinks a little, centered, to
     # leave its legend room
