@@ -5,6 +5,43 @@ All notable changes to aiodpc. The format follows
 [Semantic Versioning](https://semver.org/): before 1.0, a minor version may
 change the API.
 
+## [0.12.0] - Unreleased
+
+### Added
+
+- `CriticalityMap.sketch()` and `VigilanceMap.sketch()`: the bulletin as its
+  maps need it (`CriticalitySketch`, `VigilanceSketch`), to keep after the map
+  and draw any day, frame or legend later. A sketch holds the shape of each
+  zone once for all the days, and the levels, precipitation and phenomena of
+  each day: on the bulletins of 10 December 2026, 2.4 MB for the criticality
+  map, which takes 21.3 MB, and 1.8 MB for the vigilance map, which takes
+  31.4 MB.
+- `MapDrawing`, from the `drawing()` of a sketch or
+  `aiodpc.drawing.criticality_drawing()` and `vigilance_drawing()`: a map in no
+  language, with what it shows. `svg(legend)` is the map, with its legend or
+  without it, and `legend_svg(language, width=...)` is its legend alone.
+- `aiodpc.shapes`: `ZoneShapes`, the shapes of the zones of a bulletin, and
+  the zone that contains a location.
+
+### Changed
+
+- The legend of a drawn map lists only what the map shows: the alert levels
+  of its zones, the risks of its zones on alert, its precipitation and its
+  phenomena. The legend of a zone is a line or two, and a map with nothing to
+  name has none. `draw_legend()` still draws the whole legend.
+- A legend takes the fewest rows it can: each column is as wide as its texts,
+  without breaking them, and the room left is shared between the columns. A
+  section can spread over several columns, with its heading above them, when
+  that saves a row, and the levels and risks of the criticality map go on
+  from column to column. The texts are measured with the widths of the
+  characters of Noto Sans, a tenth more for the letters, for viewers that
+  draw them with a wider font, such as DejaVu Sans; the legend asks for Noto
+  Sans first. The legend of the criticality map is two rows of four columns
+  in most languages, and one row in Chinese. Texts too long for that break
+  into lines in three even columns, as before.
+- `MapFrame.ZONE` draws the border of the zone, as the province and region
+  frames draw theirs.
+
 ## [0.11.0] - 2026-12-10
 
 ### Added
@@ -321,6 +358,7 @@ First release.
   `DpcLocationError`.
 - Pure parsing functions, no Home Assistant dependency, fully typed.
 
+[0.12.0]: https://github.com/webysther/aiodpc/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/webysther/aiodpc/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/webysther/aiodpc/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/webysther/aiodpc/compare/v0.8.0...v0.9.0

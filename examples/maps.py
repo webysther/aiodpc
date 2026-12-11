@@ -9,6 +9,10 @@ pictogram, and their legend: a demonstration, not a bulletin. In vectors, as
 aiodpc draws it, and as ``examples/every-phenomenon.png`` at twice its size,
 for where SVG is not shown.
 
+``examples/frames/<bulletin>-<frame>.svg``: the criticality and the vigilance
+of that day around Lucca, framed on its region, its province and its zone,
+each with the legend of what it shows.
+
 Run it again with the drawing changed::
 
     pip install --editable ".[png]" pillow
@@ -22,10 +26,17 @@ from pathlib import Path
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont
 
-from aiodpc import DpcClient
-from aiodpc.drawing import ITALY_HEIGHT, WIDTH, draw_vigilance
+from aiodpc import BulletinKind, DpcClient, Location
+from aiodpc.drawing import (
+    ITALY_HEIGHT,
+    WIDTH,
+    MapFrame,
+    draw_criticality,
+    draw_vigilance,
+)
 from aiodpc.raster import FONTS, to_png
 from aiodpc.urls import (
+    criticality_geojson_url,
     phenomena_geojson_url,
     vigilance_geojson_url,
     vigilance_preview_url,
@@ -33,6 +44,18 @@ from aiodpc.urls import (
 
 BULLETIN = "20261114"
 EXAMPLES = Path(__file__).parent
+
+CRITICALITY_BULLETIN = "20261113_1434"
+"""The criticality bulletin published on 13 November 2026."""
+
+CRITICALITY_DAY = 1
+"""The offset of the 14th in the criticality bulletin: its second day."""
+
+LUCCA = Location(43.8429, 10.5027, "Lucca")
+"""The place of the maps of the frames: on the 14th, yellow alerts for its
+rivers, moderate rain and showers along the coast of Tuscany."""
+
+FRAMES = (MapFrame.REGION, MapFrame.PROVINCE, MapFrame.ZONE)
 
 DETAIL = (150, 120, 330, 300)
 """The box of the detail, in pixels of the maps: Liguria and Tuscany."""
@@ -108,7 +131,7 @@ def comparison(preview: bytes, svg: str) -> Image.Image:
 
 
 async def main() -> None:
-    """Download the bulletin and its preview, and write the two images."""
+    """Download the bulletins and the preview, and write the images."""
     async with aiohttp.ClientSession() as session:
 
         async def fetch(url: str) -> object:
@@ -116,6 +139,9 @@ async def main() -> None:
                 response.raise_for_status()
                 return await response.json(content_type=None)
 
+        criticality = await fetch(
+            criticality_geojson_url(CRITICALITY_BULLETIN, CRITICALITY_DAY)
+        )
         zones = await fetch(vigilance_geojson_url(BULLETIN, 0))
         phenomena = await fetch(phenomena_geojson_url(BULLETIN, 0))
         async with DpcClient(session) as dpc:
@@ -139,6 +165,19 @@ async def main() -> None:
     every_svg = draw_vigilance(zones, every)
     (EXAMPLES / "every-phenomenon.svg").write_text(every_svg + "\n", encoding="utf-8")
     image(to_png(every_svg)).save(EXAMPLES / "every-phenomenon.png", optimize=True)
+    frames = EXAMPLES / "frames"
+    frames.mkdir(exist_ok=True)
+    for frame in FRAMES:
+        drawn = {
+            BulletinKind.CRITICALITY: draw_criticality(
+                criticality, location=LUCCA, frame=frame
+            ),
+            BulletinKind.VIGILANCE: draw_vigilance(
+                zones, phenomena, location=LUCCA, frame=frame
+            ),
+        }
+        for kind, svg in drawn.items():
+            (frames / f"{kind}-{frame}.svg").write_text(svg + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

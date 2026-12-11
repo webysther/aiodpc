@@ -16,7 +16,7 @@ from .const import (
     VIGILANCE_PAGE_URL,
 )
 from .discovery import BulletinIdSource, MapPageIdSource, TextFetcher
-from .drawing import MapFrame
+from .drawing import MapDrawing, MapFrame
 from .exceptions import (
     DpcConnectionError,
     DpcError,
@@ -49,8 +49,9 @@ from .models import (
 )
 from .monitor import MonitoredLocation
 from .raster import ImageFormat
+from .sketches import CriticalitySketch, VigilanceSketch
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 __all__ = [
     "ATTRIBUTION",
@@ -70,6 +71,7 @@ __all__ = [
     "CriticalityBulletin",
     "CriticalityDay",
     "CriticalityMap",
+    "CriticalitySketch",
     "Day",
     "DpcClient",
     "DpcConnectionError",
@@ -80,6 +82,7 @@ __all__ = [
     "ImageFormat",
     "Language",
     "Location",
+    "MapDrawing",
     "MapFrame",
     "MapPageIdSource",
     "MonitoredLocation",
@@ -96,6 +99,7 @@ __all__ = [
     "VigilanceBulletin",
     "VigilanceDay",
     "VigilanceMap",
+    "VigilanceSketch",
     "__version__",
     "rome_date",
 ]

@@ -7,28 +7,35 @@ columns as wide as the map, with the texts broken into lines that fit.
 
 from __future__ import annotations
 
+import functools
+import json
 import math
 import unicodedata
 from dataclasses import dataclass
+from itertools import combinations, pairwise
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 from xml.sax.saxutils import escape
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
 PADDING: Final = 12
 """Room around the legend and between its columns, in pixels."""
 
 COLUMN_WIDTH: Final = 210
-"""The narrowest column of the legend, in pixels: three fit below Italy."""
+"""The narrowest column of a legend whose texts are too long for columns as
+wide as they are, in pixels: three fit below Italy, the texts broken into
+lines."""
+
 
 SWATCH: Final = 24
 """Size of a color or a pictogram in the legend, in pixels: a pictogram at its
 size in units, a little smaller than on the map, as a line of text."""
 
-FONT_FAMILY: Final = "sans-serif"
-"""The font of the texts: the one of the viewer; a PNG draws with Noto Sans,
-which aiodpc ships (:mod:`aiodpc.raster`)."""
+FONT_FAMILY: Final = "'Noto Sans', sans-serif"
+"""The font of the texts: Noto Sans, which the legend is measured with and a
+PNG draws with (:mod:`aiodpc.raster`), or else the sans-serif of the viewer."""
 
 FONT_SIZE: Final = 13
 """Size of the texts of the legend, in pixels."""
@@ -39,20 +46,33 @@ LINE_HEIGHT: Final = 16
 ROW_GAP: Final = 6
 """Room below each line of the legend, in pixels."""
 
+WORTHWHILE_GAIN: Final = SWATCH + ROW_GAP
+"""How much less tall a legend must be to split a section under its heading
+over several columns: a row of entries. Less is no gain worth the split."""
+
 TEXT_GAP: Final = 8
 """Room between a swatch and its text, in pixels."""
 
 TEXT_COLOR: Final = "#222"
 """Color of the texts of the legend: nearly black, as the borders."""
 
+WIDTHS: Final = Path(__file__).parent / "fonts" / "widths.json"
+"""The width of each character of Noto Sans, in em, for each weight, written
+by ``scripts/widths.py``. SVG has no way to measure a text before it is drawn."""
+
+WIDTH_MARGIN: Final = 1.1
+"""How much wider than in Noto Sans a text is measured: DejaVu Sans, the
+widest sans-serif a viewer without Noto draws with, is up to 11% wider on the
+Latin and Cyrillic texts of the legends, 7% in the median."""
+
 AVERAGE_CHARACTER_WIDTH: Final = 0.58
-"""Width of a character of a sans-serif font, as a share of its size: a
-little more than the average of the Latin letters of Arial, DejaVu Sans or
-Noto Sans, so that a measured text does not overflow its column. SVG has no
-way to measure a text before it is drawn."""
+"""Width of a character Noto Sans lacks, as a share of the size: a little
+more than the average of the Latin letters of Arial, DejaVu Sans or Noto
+Sans."""
 
 WIDE_CHARACTER_WIDTH: Final = 1.0
-"""Width of a wide character, such as those of Chinese, as a share of the size."""
+"""Width of a wide character Noto Sans lacks, such as those of Chinese, as a
+share of the size."""
 
 TEXT_STYLE: Final = (
     f'font-family="{FONT_FAMILY}" font-size="{FONT_SIZE}" fill="{TEXT_COLOR}"'
@@ -71,7 +91,12 @@ class Entry:
 
 @dataclass(frozen=True, slots=True)
 class Section:
-    """A group of the legend, under its heading, kept in one column."""
+    """A group of the legend, under its heading, if any.
+
+    It takes one column, with other sections above or below it, or several
+    side by side, its heading above them and its entries spread over them:
+    whichever makes the legend the least tall (:func:`lay_out`).
+    """
 
     heading: str | None
     entries: tuple[Entry, ...]
@@ -86,45 +111,300 @@ class Legend:
     height: int
 
 
+@dataclass(frozen=True, slots=True)
+class _Placed:
+    """A section, or a heading alone, in a column of a group."""
+
+    column: int
+    """The column in its group."""
+    top: float
+    section: Section
+    width: float
+    """The room of its texts, in pixels."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Group:
+    """Sections stacked in one column, or one section spread over several.
+
+    Its columns as wide as their texts, or as wide as the columns of the
+    legend, and what is in them.
+    """
+
+    widths: tuple[float, ...]
+    height: float
+    placed: tuple[_Placed, ...]
+    splits: bool = False
+    """Whether it spreads a section with a heading over several columns."""
+    narrow: bool = False
+    """Whether its entries are spread the narrowest way, not from the left."""
+
+
 def lay_out(sections: Sequence[Section], width: int) -> Legend:
     """Return the sections in columns across ``width``, the least tall they fit.
 
-    As many columns of at least ``COLUMN_WIDTH`` as fit, each section whole
-    in one of them, in order.
+    The sections in order: each takes one column, with others above or below
+    it, or several side by side, with its heading above them and its entries
+    spread over them. Each column is as wide as its texts, without breaking
+    them, and the room left is shared between the columns. When the texts
+    are too long for that, the columns are as wide as each other, of at
+    least ``COLUMN_WIDTH``, and the texts break into lines. Of every way, the
+    least tall; but a section with a heading is split over several columns
+    only when that saves a row of entries (``WORTHWHILE_GAIN``). Then the
+    one of the fewest columns, then the one of columns as wide as their
+    texts. Sections without a heading one after the other
+    are one section. No sections take no room: a map shows nothing its
+    legend names.
     """
-    count = max(1, (width - PADDING) // (COLUMN_WIDTH + PADDING))
-    column_width = (width - PADDING) / count - PADDING
-    laid_out = [_section_rows(section, column_width) for section in sections]
-    parts = []
-    tallest = 0.0
-    columns = _columns([height for height, _rows in laid_out], count)
-    for column, indexes in enumerate(columns):
-        x = PADDING + column * (column_width + PADDING)
-        top = 0.0
-        for index in indexes:
-            height, rows = laid_out[index]
-            parts.append(
-                f'<g transform="translate({x:g} {PADDING + top:g})">'
-                + "".join(rows)
-                + "</g>"
+    if not sections:
+        return Legend("", width, 0)
+    joined = tuple(_joined(sections))
+    usual = max(1, (width - PADDING) // (COLUMN_WIDTH + PADDING))
+    even = _column_width(width, usual)
+    layouts = [
+        *(
+            (groups, 0)
+            for groups in _arrangements(joined, room=width - PADDING, width=None)
+        ),
+        *(
+            (groups, 1)
+            for groups in _arrangements(
+                joined, room=usual * (even + PADDING), width=even
             )
-            top += height
-        tallest = max(tallest, top)
-    height = math.ceil(tallest + 2 * PADDING - ROW_GAP)
-    return Legend("".join(parts), width, height)
+        ),
+    ]
+    least = min(_height(groups) for groups, _even in layouts)
+    groups, _even = min(
+        (layout for layout in layouts if _height(layout[0]) < least + WORTHWHILE_GAIN),
+        key=lambda layout: (
+            sum(group.splits for group in layout[0]),
+            _height(layout[0]),
+            sum(len(group.widths) for group in layout[0]),
+            sum(group.narrow for group in layout[0]),
+            layout[1],
+        ),
+    )
+    return _drawn(groups, width)
 
 
-def text_width(text: str) -> float:
-    """Return about how wide a text of the legend is drawn, in pixels."""
-    return FONT_SIZE * sum(
-        WIDE_CHARACTER_WIDTH
-        if unicodedata.east_asian_width(character) in "WF"
-        else AVERAGE_CHARACTER_WIDTH
-        for character in text
+def _height(groups: Sequence[_Group]) -> float:
+    """Return the height of groups side by side: that of the tallest."""
+    return max(group.height for group in groups)
+
+
+def _column_width(width: int, count: int) -> float:
+    """Return the width of each of ``count`` columns across ``width``."""
+    return (width - PADDING) / count - PADDING
+
+
+def _joined(sections: Sequence[Section]) -> list[Section]:
+    """Return the sections, those without a heading one after the other as one."""
+    joined: list[Section] = []
+    for section in sections:
+        if joined and section.heading is None and joined[-1].heading is None:
+            joined[-1] = Section(None, joined[-1].entries + section.entries)
+        else:
+            joined.append(section)
+    return joined
+
+
+def _arrangements(
+    sections: tuple[Section, ...], *, room: float, width: float | None
+) -> Iterator[list[_Group]]:
+    """Return every way of putting the sections, in order, in ``room`` pixels.
+
+    Some sections one above the other in a column, or one section over
+    several columns; each column with ``PADDING`` after it. Its columns are
+    ``width`` pixels wide, or as wide as their texts when ``width`` is None.
+    """
+    if not sections:
+        yield []
+        return
+    for size in range(1, len(sections) + 1):
+        most = max(1, len(sections[0].entries)) if size == 1 else 1
+        for columns in range(1, most + 1):
+            # Columns as wide as their texts can also take the narrowest spread
+            for narrow in (False, True) if columns > 1 and width is None else (False,):
+                group = _group(sections[:size], columns, width, narrow=narrow)
+                needs = sum(group.widths) + len(group.widths) * PADDING
+                if needs > room and not math.isclose(needs, room):
+                    continue
+                for rest in _arrangements(
+                    sections[size:], room=room - needs, width=width
+                ):
+                    yield [group, *rest]
+
+
+@functools.lru_cache(maxsize=1024)
+def _group(
+    sections: tuple[Section, ...],
+    columns: int,
+    width: float | None,
+    *,
+    narrow: bool = False,
+) -> _Group:
+    """Return sections stacked in a column, or one over ``columns`` columns.
+
+    Columns of ``width`` pixels, or as wide as their texts when None. The
+    entries of a section over several columns fill them from the left, or,
+    when ``narrow``, are spread the narrowest way.
+    """
+    # Columns as wide as their texts never break them
+    room = math.inf if width is None else width
+    if columns == 1:
+        placed = []
+        top = 0.0
+        for section in sections:
+            placed.append(_Placed(0, top, section, room))
+            top += _section_rows(section, room)[0]
+        column = (
+            width
+            if width is not None
+            else max(_natural_width(section) for section in sections)
+        )
+        return _Group((column,), top, tuple(placed))
+    (section,) = sections
+    entries = [Section(None, (entry,)) for entry in section.entries]
+    heights = [_section_rows(entry, room)[0] for entry in entries]
+    spread = _columns(heights, columns)
+    if width is None:
+        naturals = [_natural_width(entry) for entry in entries]
+        if narrow:
+            spread = _narrowest(heights, naturals, columns)
+        widths = [max(naturals[index] for index in indexes) for indexes in spread]
+    else:
+        widths = [width] * len(spread)
+    placed = []
+    top = 0.0
+    if section.heading is not None:
+        heading = Section(section.heading, ())
+        span = sum(widths) + (len(widths) - 1) * PADDING
+        if width is None and _natural_width(heading) > span:
+            widths[-1] += _natural_width(heading) - span
+            span = _natural_width(heading)
+        placed.append(_Placed(0, 0, heading, span if width is not None else room))
+        top = _section_rows(heading, span if width is not None else room)[0]
+    tallest = top
+    for column, indexes in enumerate(spread):
+        bottom = top
+        for index in indexes:
+            placed.append(_Placed(column, bottom, entries[index], room))
+            bottom += heights[index]
+        tallest = max(tallest, bottom)
+    return _Group(
+        tuple(widths),
+        tallest,
+        tuple(placed),
+        splits=section.heading is not None and len(widths) > 1,
+        narrow=narrow,
     )
 
 
-def wrapped(text: str, width: float) -> list[str]:
+def _narrowest(
+    heights: Sequence[float], widths: Sequence[float], count: int
+) -> list[list[int]]:
+    """Return the entries of each column, in order, as wide as their texts.
+
+    Of every way to put them in ``count`` columns, or in one for each entry
+    when they are fewer, the least tall, then the narrowest: the longest
+    texts together in a column rather than widening two.
+    """
+
+    def size(spread: list[list[int]]) -> tuple[float, float]:
+        return (
+            max(sum(heights[index] for index in column) for column in spread),
+            sum(max(widths[index] for index in column) for column in spread),
+        )
+
+    entries = len(heights)
+    return min(
+        (
+            [list(range(first, last)) for first, last in pairwise((0, *cuts, entries))]
+            for cuts in combinations(range(1, entries), min(count, entries) - 1)
+        ),
+        key=size,
+    )
+
+
+def _natural_width(section: Section) -> float:
+    """Return the width of the widest text of a section, with its swatch."""
+    return max(
+        (
+            *(
+                (text_width(section.heading, bold=True),)
+                if section.heading is not None
+                else ()
+            ),
+            *(SWATCH + TEXT_GAP + text_width(entry.label) for entry in section.entries),
+        ),
+        default=0.0,
+    )
+
+
+def _drawn(groups: Sequence[_Group], width: int) -> Legend:
+    """Return groups side by side across ``width``, sharing the room left."""
+    widths = [column for group in groups for column in group.widths]
+    left = width - PADDING - sum(widths) - len(widths) * PADDING
+    share = max(0.0, left) / len(widths)
+    parts = []
+    x = float(PADDING)
+    for group in groups:
+        starts = []
+        for column in group.widths:
+            starts.append(x)
+            x += column + share + PADDING
+        for placed in group.placed:
+            _height, rows = _section_rows(placed.section, placed.width)
+            parts.append(_block(starts[placed.column], placed.top, rows))
+    tallest = max(group.height for group in groups)
+    return Legend("".join(parts), width, math.ceil(tallest + 2 * PADDING - ROW_GAP))
+
+
+def _block(x: float, top: float, rows: Sequence[str]) -> str:
+    """Return rows of the legend, from ``x`` and ``top`` below its padding."""
+    return f'<g transform="translate({x:g} {PADDING + top:g})">{"".join(rows)}</g>'
+
+
+def text_width(text: str, *, bold: bool = False) -> float:
+    """Return about how wide a text of the legend is drawn, in pixels.
+
+    With the widths of Noto Sans, those of the letters a little more
+    (``WIDTH_MARGIN``), so that a text drawn with another font does not
+    overflow its column.
+    """
+    widths = _widths()["bold" if bold else "regular"]
+    return FONT_SIZE * sum(
+        _width(character, widths.get(character)) for character in text
+    )
+
+
+def _width(character: str, measured: float | None) -> float:
+    """Return the width of a character in em, with the margin of its kind.
+
+    A wide character, such as those of Chinese, is as wide as the size in
+    every font; the others are ``WIDTH_MARGIN`` wider than in Noto Sans. A
+    character Noto Sans lacks is estimated.
+    """
+    if unicodedata.east_asian_width(character) in "WF":
+        return WIDE_CHARACTER_WIDTH if measured is None else measured
+    return WIDTH_MARGIN * (AVERAGE_CHARACTER_WIDTH if measured is None else measured)
+
+
+@functools.cache
+def _widths() -> dict[str, dict[str, float]]:
+    """Return the width of each character of Noto Sans, in em, by weight."""
+    table = json.loads(WIDTHS.read_text(encoding="utf-8"))
+    return {
+        weight: {
+            character: float(width)
+            for width, characters in by_width.items()
+            for character in characters
+        }
+        for weight, by_width in table.items()
+    }
+
+
+def wrapped(text: str, width: float, *, bold: bool = False) -> list[str]:
     """Return the lines of a text no wider than ``width``, broken at spaces.
 
     A word wider than ``width`` is a line of its own; a text without spaces,
@@ -132,7 +412,7 @@ def wrapped(text: str, width: float) -> list[str]:
     """
     lines: list[str] = []
     for word in text.split():
-        if lines and text_width(f"{lines[-1]} {word}") <= width:
+        if lines and text_width(f"{lines[-1]} {word}", bold=bold) <= width:
             lines[-1] = f"{lines[-1]} {word}"
         else:
             lines.append(word)
@@ -157,7 +437,7 @@ def _section_rows(section: Section, width: float) -> tuple[float, list[str]]:
     rows = []
     top = 0.0
     if section.heading is not None:
-        lines = wrapped(section.heading, width)
+        lines = wrapped(section.heading, width, bold=True)
         rows.append(_text(lines, 0, top, bold=True))
         top += len(lines) * LINE_HEIGHT + ROW_GAP
     for entry in section.entries:
@@ -174,10 +454,10 @@ def _section_rows(section: Section, width: float) -> tuple[float, list[str]]:
 
 
 def _columns(heights: Sequence[float], count: int) -> list[list[int]]:
-    """Return the sections of each column, in order, the tallest the least tall.
+    """Return the blocks of each column, in order, the tallest the least tall.
 
-    Tries each height a column can have, from the least, until the sections
-    fit in ``count`` columns. All the sections always fit in one column.
+    Tries each height a column can have, from the least, until the blocks
+    fit in ``count`` columns. All the blocks always fit in one column.
     """
     spans = {
         sum(heights[first:last])
@@ -196,7 +476,7 @@ def _columns(heights: Sequence[float], count: int) -> list[list[int]]:
 
 
 def _packed(heights: Sequence[float], tallest: float) -> list[list[int]]:
-    """Return the sections of each column, each taking sections while they fit."""
+    """Return the blocks of each column, each taking blocks while they fit."""
     columns: list[list[int]] = [[]]
     height = 0.0
     for index, section in enumerate(heights):

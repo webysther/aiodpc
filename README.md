@@ -504,14 +504,16 @@ sharp at any size:
 
 The map of Italy is the frame of the previews without their empty sea at the
 bottom, 700 × 800 pixels; `MapFrame.ZONE` frames the alert zone of a location
-instead, and `MapFrame.PROVINCE` and `MapFrame.REGION` its province or region,
-with their border, which the zones do not follow. The province is found by the
+instead, and `MapFrame.PROVINCE` and `MapFrame.REGION` its province or region.
+Each frame draws the border of what it frames; that of a province or region
+crosses the zones, which do not follow it. The province is found by the
 municipality of the location, or by its coordinates, in the territory of
 ISTAT that [aioistat](https://pypi.org/project/aioistat/) bundles: offline,
 read once. A `location` adds a marker, and `radius_km` the circle of the
 phenomena around it. Below the map, a legend tells the levels and the risks,
-or the precipitation and the phenomena on the map, in the language of
-`legend` (English by default, `None` for no legend). The map is SVG text by
+or the precipitation and the phenomena, in the language of `legend` (English
+by default, `None` for no legend): only those the map shows, so the legend of
+a zone is a line or two, and a map with nothing to name has none. The map is SVG text by
 default, or PNG bytes with `image_format=ImageFormat.PNG`. `None` when the
 bulletin does not cover the day.
 
@@ -566,8 +568,20 @@ criticality-lazio.svg: 87 kB
 criticality.png: 432 kB
 ```
 
+Here are the maps of 14 November 2026 around Lucca, framed on its region,
+province and zone. Each legend lists only what its map shows: the orange alert
+of Emilia-Romagna appears only in the frame of the region, and the sea state
+only in the frame of the vigilance zone, the one that takes in a pictogram at
+sea.
+
+|  | `MapFrame.REGION` | `MapFrame.PROVINCE` | `MapFrame.ZONE` |
+| --- | :-: | :-: | :-: |
+| **Criticality** | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/examples/frames/criticality-region.svg" width="260" alt="Criticality map of 14 November 2026 framed on the region of Lucca, with its legend"> | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/examples/frames/criticality-province.svg" width="260" alt="Criticality map of 14 November 2026 framed on the province of Lucca, with its legend"> | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/examples/frames/criticality-zone.svg" width="260" alt="Criticality map of 14 November 2026 framed on the zone of Lucca, with its legend"> |
+| **Vigilance** | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/examples/frames/vigilance-region.svg" width="260" alt="Vigilance map of 14 November 2026 framed on the region of Lucca, with its legend"> | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/examples/frames/vigilance-province.svg" width="260" alt="Vigilance map of 14 November 2026 framed on the province of Lucca, with its legend"> | <img src="https://raw.githubusercontent.com/webysther/aiodpc/main/examples/frames/vigilance-zone.svg" width="260" alt="Vigilance map of 14 November 2026 framed on the zone of Lucca, with its legend"> |
+
 Drawing Italy takes under a second: draw it once and share it, as the
-bulletin, rather than once per location.
+bulletin, rather than once per location. To draw later, keep the sketch of
+the bulletin, not the bulletin (below).
 
 A PNG needs `pip install "aiodpc[png]"`: it is drawn by
 [resvg](https://github.com/linebender/resvg), which has wheels for every
@@ -578,6 +592,58 @@ Arabic, Bengali and Devanagari families
 ([SIL Open Font License](src/aiodpc/fonts/OFL.txt)), cut to the characters
 of the legends, about 600 kB. `aiodpc.raster.to_png()` draws any SVG of
 `aiodpc.drawing` as PNG.
+
+#### Keeping a bulletin to draw it later
+
+A `CriticalityMap` or `VigilanceMap` holds the decoded files of the bulletin,
+which take tens of MB in memory. Its `sketch()` keeps only what the maps need:
+the shape of each zone, stored once for all the days, and the level or the
+precipitation of each zone and the phenomena of each day. That is about 2 MB,
+and it draws any day, frame or legend later, after the map is gone. A sketch
+takes under a second to build, and `draw()` builds it once. `drawing()` gives
+the map of a day in no language, as a `MapDrawing`: `svg(legend)` is the map,
+with its legend below it or without one, and `legend_svg(language, width=...)`
+is the legend alone, with the levels, risks, precipitation and phenomena that
+the drawing records:
+
+```python
+import asyncio
+
+from aiodpc import Day, DpcClient, Location, MapFrame
+
+
+async def main() -> None:
+    rome = Location(41.9, 12.5, "Roma")
+    async with DpcClient() as dpc:
+        vigilance = await dpc.get_vigilance_map()
+    sketch = vigilance.sketch()
+    del vigilance  # the files of the bulletin are no longer needed
+    for frame in (MapFrame.ITALY, MapFrame.REGION, MapFrame.ZONE):
+        drawing = sketch.drawing(Day.TODAY, location=rome, frame=frame)
+        if drawing is None:
+            print("The bulletin does not cover the day")
+            return
+        legend = drawing.legend_svg("it")
+        print(
+            f"{frame}: {len(drawing.svg(legend=None)) // 1000} kB,"
+            f" legend {len(legend) // 1000} kB,"
+            f" {len(drawing.precipitation)} levels of precipitation,"
+            f" {len(drawing.phenomena)} kinds of phenomena"
+        )
+
+
+asyncio.run(main())
+```
+
+```text
+italy: 96 kB, legend 9 kB, 2 levels of precipitation, 10 kinds of phenomena
+region: 76 kB, legend 2 kB, 2 levels of precipitation, 2 kinds of phenomena
+zone: 50 kB, legend 1 kB, 1 levels of precipitation, 1 kinds of phenomena
+```
+
+Measured on the bulletins of 10 December 2026, the criticality map takes
+21.3 MB in memory and its sketch 2.4 MB; the vigilance map takes 31.4 MB and
+its sketch 1.8 MB.
 
 #### Pictograms and legends
 
@@ -799,7 +865,11 @@ the third quarter of 2026.
 - `aiodpc.previews`: `is_blank_preview()`, whether a preview of a map,
   downloaded by other means, is blank.
 - `aiodpc.drawing`: `draw_criticality()` and `draw_vigilance()`, the maps of
-  a day from its decoded GeoJSON, and the measured constants they draw with.
+  a day from its decoded GeoJSON; `criticality_drawing()` and
+  `vigilance_drawing()`, the same as a `MapDrawing` from the shapes of the
+  zones; and the measured constants they draw with.
+- `aiodpc.shapes`: `ZoneShapes`, the shape of each zone of a bulletin, once
+  for all its days, and the zone that contains a location.
 - `aiodpc.pictograms`: the pictogram of each `PhenomenonType`, as SVG.
 - `aiodpc.raster`: `to_png()`, an SVG of `aiodpc.drawing` as PNG
   (`aiodpc[png]`).

@@ -47,13 +47,19 @@ src/aiodpc/
   parsers.py         pure parsing of the decoded GeoJSON, without I/O
   previews.py        the preview images of the maps: is_blank_preview(), without I/O
   drawing.py         the maps of a day drawn as SVG, as DPC draws the previews,
-                     without I/O, with a legend; CriticalityMap.draw() and
-                     VigilanceMap.draw()
+                     without I/O: a MapDrawing records what it shows, so that
+                     its legend lists only that
+  shapes.py          the shape of each zone of a bulletin, once for all its days
+  sketches.py        CriticalitySketch, VigilanceSketch: a bulletin as its maps
+                     need it (about 2 MB), from CriticalityMap.sketch() and
+                     VigilanceMap.sketch(); draw() draws from it
   pictograms.py      the pictogram of each phenomenon as SVG, after the legend
                      of DPC
   legends.py         the layout of a legend: swatches and texts in columns
   raster.py          a map as PNG (resvg, aiodpc[png]), with fonts/: Noto cut
-                     to the texts of the legends (scripts/fonts.py)
+                     to the texts of the legends (scripts/fonts.py), and
+                     fonts/widths.json, the width of each of its characters,
+                     which the legends are measured with (scripts/widths.py)
   models.py          frozen dataclasses and enums; exceptions.py
   discovery.py       the latest bulletin ID, from the DPC map pages
   urls.py, geo.py, const.py
@@ -68,13 +74,15 @@ tests/               pytest; tests/server.py is a local HTTPS server standing in
 examples/            tutorial.ipynb, the README tutorial with maps, saved with its
                      outputs; it writes alert-map.png, the map of the README;
                      maps.py draws the other images of the README (the preview
-                     of DPC beside the drawn map, every pictogram)
+                     of DPC beside the drawn map, every pictogram, the frames
+                     of Lucca in frames/)
 assets/              the pictograms and the legends in every language as SVG,
                      written by scripts/assets.py and checked by
                      tests/test_assets.py: write them again after changing a
                      pictogram or a text; the release workflow attaches them
 scripts/             assets.py; fonts.py cuts the fonts of the PNG from Noto
-                     (again when a legend gains a character: tests/test_raster.py)
+                     (again when a legend gains a character: tests/test_raster.py),
+                     then widths.py writes their widths (tests/test_widths.py)
 docs/                data_dictionary.py writes data-dictionary.xlsx, the DPC data
                      model with numeric codes, from the tables of aiodpc
 docs/study/          the study of the DPC data (en.md, it.md) and measure.py,
@@ -92,7 +100,8 @@ CITATION.cff         how to cite aiodpc and the study (author: Webysther Sperand
 
 The public API is what `aiodpc/__init__.py` exports in `__all__`, plus the
 documented modules: `parsers`, `urls`, `geo`, `municipalities`, `discovery`,
-`schema`, `i18n`, `compact`, `previews`, `drawing`, `pictograms`, `raster`.
+`schema`, `i18n`, `compact`, `previews`, `drawing`, `shapes`, `pictograms`,
+`raster`.
 
 ## Checks
 
@@ -238,8 +247,8 @@ Facts that are easy to get wrong:
 - No magic numbers: a `Final` constant whose docstring says where its value
   comes from (see `MUNICIPALITY_RADIUS_KM`).
 - Parsing stays pure and I/O stays in the client: no network in `parsers`,
-  `maps`, `geo`, `municipalities`, `areas`, `previews`, `drawing`,
-  `pictograms`, `legends` or `raster`. `areas` reads the files bundled with
+  `maps`, `geo`, `municipalities`, `areas`, `previews`, `drawing`, `shapes`,
+  `sketches`, `pictograms`, `legends` or `raster`. `areas` reads the files bundled with
   aioistat once (about 0.2 s), and never creates an online `IstatClient`.
 - mypy strict, ruff with every rule. A `# noqa` or `# type: ignore[code]`
   needs a reason.

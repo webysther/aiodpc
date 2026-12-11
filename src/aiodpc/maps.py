@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, overload
 
 from .const import DEFAULT_PHENOMENA_RADIUS_KM
-from .drawing import MapFrame, draw_criticality, draw_vigilance
-from .i18n import Language
-from .models import CriticalityBulletin, VigilanceBulletin, calendar_date
+from .drawing import MapFrame
+from .i18n import Language, Translator
+from .models import CriticalityBulletin, VigilanceBulletin
 from .parsers import (
     GeoJsonFeatures,
     check_phenomena_distance,
@@ -19,7 +19,8 @@ from .parsers import (
     parse_vigilance_day,
     parse_vigilance_id,
 )
-from .raster import ImageFormat, to_png
+from .raster import ImageFormat
+from .sketches import CriticalitySketch, VigilanceSketch, render
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -43,7 +44,7 @@ class CriticalityMap:
     The map holds the decoded files, tens of MB: keep it only while reading it.
     """
 
-    __slots__ = ("_days", "id", "published")
+    __slots__ = ("_days", "_sketch", "id", "published")
 
     def __init__(self, bulletin_id: str, files: Iterable[tuple[int, object]]) -> None:
         """Initialize the map from the decoded GeoJSON of each day, by offset.
@@ -58,6 +59,7 @@ class CriticalityMap:
         self._days = tuple(
             (offset, GeoJsonFeatures.of(geojson)) for offset, geojson in files
         )
+        self._sketch: CriticalitySketch | None = None
 
     def at(self, location: Location) -> CriticalityBulletin:
         """Return the bulletin of a location: its alert levels, day by day.
@@ -128,14 +130,21 @@ class CriticalityMap:
         zone of a map of its zone, ``ValueError`` for such a map without it,
         or for a language aiodpc does not speak.
         """
-        offset = (calendar_date(day) - self.published.date()).days
-        features = next(
-            (items for number, items in self._days if number == offset), None
-        )
-        if features is None:
-            return None
-        svg = draw_criticality(features, location=location, frame=frame, legend=legend)
-        return to_png(svg) if image_format is ImageFormat.PNG else svg
+        if legend is not None:
+            Translator(legend)
+        drawing = self.sketch().drawing(day, location=location, frame=frame)
+        return None if drawing is None else render(drawing, legend, image_format)
+
+    def sketch(self) -> CriticalitySketch:
+        """Return the bulletin as its maps need it, about 2 MB, to keep.
+
+        The shapes of the zones and the level of each zone on each day:
+        :meth:`draw` uses it, and it draws any day after the map is gone.
+        See :mod:`aiodpc.sketches`.
+        """
+        if self._sketch is None:
+            self._sketch = CriticalitySketch.of(self.id, self._days)
+        return self._sketch
 
     def __repr__(self) -> str:
         """Return the representation of the map."""
@@ -156,7 +165,7 @@ class VigilanceMap:
     The map holds the decoded files, tens of MB: keep it only while reading it.
     """
 
-    __slots__ = ("_days", "date", "id")
+    __slots__ = ("_days", "_sketch", "date", "id")
 
     def __init__(
         self, bulletin_id: str, files: Iterable[tuple[int, object, object]]
@@ -176,6 +185,7 @@ class VigilanceMap:
             (offset, GeoJsonFeatures.of(zones), GeoJsonFeatures.of(phenomena))
             for offset, zones, phenomena in files
         )
+        self._sketch: VigilanceSketch | None = None
 
     def at(
         self,
@@ -266,29 +276,23 @@ class VigilanceMap:
         without it, for an invalid radius, or for a language aiodpc does not
         speak.
         """
-        if radius_km is not None:
-            radius_km = check_phenomena_distance(radius_km)
-        offset = (calendar_date(day) - self.date).days
-        files = next(
-            (
-                (zones, phenomena)
-                for number, zones, phenomena in self._days
-                if number == offset
-            ),
-            None,
+        if legend is not None:
+            Translator(legend)
+        drawing = self.sketch().drawing(
+            day, location=location, frame=frame, radius_km=radius_km
         )
-        if files is None:
-            return None
-        zones, phenomena = files
-        svg = draw_vigilance(
-            zones,
-            phenomena,
-            location=location,
-            frame=frame,
-            radius_km=radius_km,
-            legend=legend,
-        )
-        return to_png(svg) if image_format is ImageFormat.PNG else svg
+        return None if drawing is None else render(drawing, legend, image_format)
+
+    def sketch(self) -> VigilanceSketch:
+        """Return the bulletin as its maps need it, about 2 MB, to keep.
+
+        The shapes of the zones, the precipitation of each zone and the
+        phenomena of each day: :meth:`draw` uses it, and it draws any day
+        after the map is gone. See :mod:`aiodpc.sketches`.
+        """
+        if self._sketch is None:
+            self._sketch = VigilanceSketch.of(self.id, self._days)
+        return self._sketch
 
     def __repr__(self) -> str:
         """Return the representation of the map."""

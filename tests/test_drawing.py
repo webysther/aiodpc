@@ -233,7 +233,9 @@ def test_frame_of_the_zone() -> None:
     assert zone_fills(svg) == ["url(#yellow-thunderstorms)"]
     assert (width, height) == (WIDTH, 752)
     assert root.get("viewBox") == f"0 0 {width} {height}"
-    assert len(overlays(svg)) == 1  # the marker
+    # The border of the zone, then the marker
+    border, _marker = overlays(svg)
+    assert border.get("stroke-width") == str(AREA_BORDER_WIDTH)
 
 
 def test_frame_of_the_zone_holds_the_radius() -> None:
@@ -468,37 +470,34 @@ def test_vigilance_map_draws_its_days() -> None:
 
 
 def test_legend_of_the_criticality_map() -> None:
-    """Test the levels and the marks of the risks, below the map."""
+    """Test the levels and the marks of the risks on the map, below it."""
     svg = draw_criticality(load_json("criticality_today.json"))
     root = parse(svg)
     legend = root.findall(f"{SVG}g")[2]
     swatches = [rect.get("fill") for rect in legend.iter(f"{SVG}rect")][1:]
 
+    # Only those of the map: a yellow zone of thunderstorms, a red hydraulic one
     assert legend_lines(svg) == [
-        "No alert",
         "Yellow alert",
-        "Orange alert",
         "Red alert",
         "Hydraulic risk",
         "Thunderstorm risk",
-        "Hydrogeological risk",
     ]
     assert legend.get("transform") == f"translate(0 {ITALY_HEIGHT})"
     assert int(root.get("height", "")) > ITALY_HEIGHT
-    # The risks on yellow: plain, dots and stripes, patterns of the map
-    assert swatches[4:] == [
-        "#f8f865",
-        "url(#yellow-thunderstorms)",
-        "url(#yellow-hydrogeological)",
-    ]
+    # The risks on yellow: plain and dots, patterns of the map
+    assert swatches == ["#f8f865", "#fd6767", "#f8f865", "url(#yellow-thunderstorms)"]
     assert {pattern.get("id") for pattern in root.iter(f"{SVG}pattern")} == {
-        "yellow-thunderstorms",
-        "yellow-hydrogeological",
+        "yellow-thunderstorms"
     }
 
 
 def test_legend_of_the_vigilance_map() -> None:
-    """Test the precipitation, then the phenomena on the map by category."""
+    """Test the precipitation, then the phenomena on the map by category.
+
+    Only those of the map: two levels of precipitation, and each kind of
+    phenomenon once.
+    """
     phenomena = load_json("phenomena_oggi.json")
     assert isinstance(phenomena, dict)
     phenomena["features"] += [
@@ -510,11 +509,8 @@ def test_legend_of_the_vigilance_map() -> None:
 
     assert legend_lines(svg) == [
         "Precipitazioni",
-        "Assenti o non rilevanti",
         "Deboli",
-        "Moderati",
         "Elevati",
-        "Molto elevati",
         "Rovesci o temporali a",
         "carattere isolato",
         "Stato del mare",
@@ -532,7 +528,7 @@ def test_legend_language() -> None:
     geojson = load_json("criticality_today.json")
 
     assert legend_lines(draw_criticality(geojson, legend=Language.GERMAN))[0] == (
-        "Keine Warnung"
+        "Gelbe Warnung"
     )
     with pytest.raises(ValueError, match="Unsupported language"):
         draw_criticality(geojson, legend="xx")

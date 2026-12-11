@@ -19,15 +19,22 @@ files do not carry: a phenomenon is only a code (``id_fenomeno``) and a
 position.
 
 Below the map, a legend tells its colors, marks and pictograms in any
-:class:`aiodpc.Language`: the levels and the risks of the criticality map;
-the precipitation and the phenomena on the vigilance map.
-:func:`draw_legend` draws the whole legend of a bulletin on its own, to show
-beside the previews of DPC, which have none.
+:class:`aiodpc.Language`: those the map shows, and only them, so that it
+stays short. A map is drawn once as a :class:`MapDrawing`, in no language,
+which gives the map with or without its legend, and its legend on its own.
+:func:`draw_legend` draws the whole legend of a bulletin, to show beside the
+previews of DPC, which have none.
+
+The zones are drawn from their shapes (:mod:`aiodpc.shapes`), kept once for
+all the days, and the values of a day: :func:`criticality_drawing` and
+:func:`vigilance_drawing` draw any frame of a light bulletin
+(:mod:`aiodpc.sketches`) long after its files are gone.
 
 Drawing is pure, without I/O but for the territory of aioistat, which the
 province and region frames read once. Get the maps from
 :meth:`aiodpc.CriticalityMap.draw` and :meth:`aiodpc.VigilanceMap.draw`, as
-SVG or PNG; :mod:`aiodpc.raster` draws an SVG of this module as PNG.
+SVG or PNG, or from their sketches; :mod:`aiodpc.raster` draws an SVG of this
+module as PNG.
 """
 
 from __future__ import annotations
@@ -38,7 +45,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 from .areas import outline_of, province_of
-from .exceptions import DpcLocationError, DpcParseError
+from .exceptions import DpcLocationError
 from .geo import EARTH_RADIUS_KM
 from .i18n import Language, Translator
 from .legends import SWATCH, TEXT_STYLE, Entry, Section, lay_out
@@ -54,22 +61,37 @@ from .models import (
 from .parsers import (
     PHENOMENON_TYPES,
     SUMMARY_PROPERTY,
-    _contains,
     _features,
-    _municipalities,
     _position,
     _precipitation,
     parse_assessment,
 )
 from .pictograms import BOX, pictogram
+from .shapes import (
+    Point,
+    ZoneShape,
+    ZoneShapes,
+    mercator,
+    rings,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from aioistat import Outline
 
     from .models import Location
     from .parsers import _Feature
+
+type CriticalityZone = tuple[int, AlertLevel, RiskType | None]
+"""A zone of a criticality map: the position of its shape, its level and the
+risk the map shows there."""
+
+type VigilanceZone = tuple[int, Precipitation]
+"""A zone of a vigilance map: the position of its shape and its precipitation."""
+
+type PhenomenonMark = tuple[int, float, float]
+"""A phenomenon of a vigilance map: its code, latitude and longitude."""
 
 WIDTH: Final = 700
 """Width of the previews of DPC, in pixels: the widest a map is drawn."""
@@ -164,6 +186,9 @@ PATTERNS: Final[Mapping[RiskType, str]] = {
 there ("Ordinaria per rischio temporali / ALLERTA GIALLA"): stripes for the
 hydrogeological risk, dots for thunderstorms, none for the hydraulic risk."""
 
+PICTOGRAM_PREFIX: Final = "phenomenon-"
+"""Start of the identifiers of the pictograms in a drawing."""
+
 PICTOGRAM_SIZE: Final = 28
 """Size of a pictogram in the drawing, in pixels: as those of DPC. The disc of
 strong wind, 20 of the 24 units of its box, is 23 pixels across in the
@@ -195,18 +220,12 @@ RADIUS_DASH: Final = "6 4"
 """Dashes of the line of the radius, in pixels: a limit, not a border."""
 
 RADIUS_FILL_OPACITY: Final = 0.08
+"""Opacity of the blue within the radius: the zones still show through."""
 
 AREA_BORDER_COLOR: Final = "#000"
 AREA_BORDER_WIDTH: Final = 3.5
-"""Width of the border of the province or region of a frame, in pixels:
+"""Width of the border of the zone, province or region of a frame, in pixels:
 wider and darker than the borders of the zones, which cross it."""
-"""Opacity of the blue within the radius: the zones still show through."""
-
-_INVALID_GEOMETRY: Final = "DPC GeoJSON has an invalid zone geometry"
-_GEOMETRY_ERRORS: Final = (KeyError, IndexError, TypeError, ValueError)
-
-type Point = tuple[float, float]
-"""A position in the plane: in pixels, or in radians of Web Mercator."""
 
 
 class MapFrame(StrEnum):
@@ -240,7 +259,11 @@ class _Canvas:
 
     def project(self, latitude: float, longitude: float) -> Point:
         """Return the pixel of a position."""
-        x, y = _mercator(latitude, longitude)
+        return self.place(mercator(latitude, longitude))
+
+    def place(self, point: Point) -> Point:
+        """Return the pixel of a point of Web Mercator, in radians."""
+        x, y = point
         return self.meridian_x + self.scale * x, self.equator_y - self.scale * y
 
     def shows(self, pixels: Sequence[Point]) -> bool:
@@ -281,6 +304,245 @@ ITALY_CANVAS: Final = _Canvas(
 height of ``ITALY_HEIGHT``."""
 
 
+@dataclass(frozen=True, slots=True)
+class MapDrawing:
+    """A map drawn in no language, with what its legend shows.
+
+    :meth:`svg` gives the map, with its legend below it or without it, and
+    :meth:`legend_svg` the legend on its own: both list only what the map
+    shows, so that a map of a zone has a short legend.
+    """
+
+    kind: BulletinKind
+    """The bulletin of the map."""
+    width: int
+    height: int
+    """Size of the map, in pixels, without its legend."""
+    zones: tuple[str, ...]
+    """The zones on the map, as SVG paths."""
+    overlays: tuple[str, ...]
+    """What is drawn over the zones: borders, circle, pictograms, marker."""
+    definitions: tuple[tuple[str, str], ...]
+    """The patterns and pictograms of the map, by identifier."""
+    levels: tuple[AlertLevel, ...] = ()
+    """The alert levels of the zones on a criticality map."""
+    risks: tuple[RiskType, ...] = ()
+    """The risks of the zones on alert on a criticality map."""
+    precipitation: tuple[Precipitation, ...] = ()
+    """The precipitation of the zones on a vigilance map."""
+    phenomena: tuple[int, ...] = ()
+    """The codes of the phenomena on a vigilance map."""
+
+    def svg(self, legend: Language | str | None = Language.ENGLISH) -> str:
+        """Return the map as SVG, with its legend below in a language.
+
+        ``legend`` is a :class:`aiodpc.Language` or a tag such as ``"it"``;
+        ``None`` leaves it out. Raises ``ValueError`` for a language aiodpc
+        does not speak.
+        """
+        definitions = dict(self.definitions)
+        sections = (
+            () if legend is None else self._legend(Translator(legend), definitions)
+        )
+        return _svg(
+            self,
+            definitions=definitions.values(),
+            legend=sections,
+        )
+
+    def legend_svg(
+        self, language: Language | str = Language.ENGLISH, *, width: int | None = None
+    ) -> str:
+        """Return the legend of the map on its own, as SVG, in a language.
+
+        In columns across ``width`` pixels, the width of the map without it.
+        Raises ``ValueError`` for a language aiodpc does not speak.
+        """
+        definitions = {
+            identifier: definition
+            for identifier, definition in self.definitions
+            if identifier.startswith(PICTOGRAM_PREFIX)
+        }
+        sections = self._legend(Translator(language), definitions)
+        return _legend_document(sections, definitions.values(), width or self.width)
+
+    def _legend(
+        self, translate: Translator, definitions: dict[str, str]
+    ) -> tuple[Section, ...]:
+        """Return the sections of the legend, adding the patterns they need."""
+        if self.kind is BulletinKind.CRITICALITY:
+            return _criticality_legend(
+                translate, definitions, levels=self.levels, risks=self.risks
+            )
+        return _vigilance_legend(
+            translate, self.phenomena, precipitation=self.precipitation
+        )
+
+
+def criticality_drawing(
+    shapes: ZoneShapes,
+    zones: Iterable[CriticalityZone],
+    *,
+    location: Location | None = None,
+    frame: MapFrame = MapFrame.ITALY,
+) -> MapDrawing:
+    """Return the criticality map of a day, as DPC draws its preview.
+
+    ``zones`` holds each zone of the day, in the order to draw them: the
+    position of its shape in ``shapes``, its level and the risk the map
+    shows there. Each zone is in the color of its level, with the marks of
+    its risk. With a ``location``, a marker shows it; :attr:`MapFrame.ZONE`
+    frames its alert zone, :attr:`MapFrame.PROVINCE` and
+    :attr:`MapFrame.REGION` its province or region, and need it.
+
+    Raises :class:`aiodpc.DpcLocationError` when the zone to frame contains
+    no location, or the location is in no province of Italy, ``ValueError``
+    for a frame without a location.
+    """
+    area = _area(shapes, location, frame)
+    canvas = _canvas(shapes, location, frame, area=area)
+    patterns: dict[str, str] = {}
+    drawn = []
+    levels: set[AlertLevel] = set()
+    risks: set[RiskType] = set()
+    for index, level, risk in zones:
+        path_data = _shape_path(canvas, shapes.zones[index])
+        if not path_data:
+            continue
+        color = LEVEL_COLORS.get(level)
+        if color is None:
+            fill = 'fill="none"'
+        elif level.is_alert and risk is not None and risk in PATTERNS:
+            fill = f'fill="url(#{_level_pattern(patterns, level, risk)})"'
+        else:
+            fill = f'fill="{color}" fill-opacity="{FILL_OPACITY}"'
+        if color is not None:
+            levels.add(level)
+            if level.is_alert and risk is not None:
+                risks.add(risk)
+        drawn.append(f'<path d="{path_data}" {fill}/>')
+    return MapDrawing(
+        kind=BulletinKind.CRITICALITY,
+        width=canvas.width,
+        height=canvas.height,
+        zones=tuple(drawn),
+        overlays=(
+            *_area_border(canvas, _framed(shapes, location, frame, area)),
+            *_marker(canvas, location),
+        ),
+        definitions=tuple(patterns.items()),
+        levels=tuple(level for level in LEVEL_COLORS if level in levels),
+        risks=tuple(risk for risk in RiskType if risk in risks),
+    )
+
+
+def vigilance_drawing(
+    shapes: ZoneShapes,
+    zones: Iterable[VigilanceZone],
+    phenomena: Iterable[PhenomenonMark],
+    *,
+    location: Location | None = None,
+    frame: MapFrame = MapFrame.ITALY,
+    radius_km: float | None = None,
+) -> MapDrawing:
+    """Return the vigilance map of a day, as DPC draws its preview.
+
+    ``zones`` holds each zone of the day, in the order to draw them: the
+    position of its shape in ``shapes`` and its precipitation; ``phenomena``
+    the code and position of each phenomenon, drawn as its pictogram
+    (:mod:`aiodpc.pictograms`), a gray disc for a code unknown to aiodpc.
+
+    With a ``location``, a marker shows it, and ``radius_km`` draws the circle
+    of that radius around it, such as the distance of the phenomena of
+    :meth:`aiodpc.VigilanceMap.at`. :attr:`MapFrame.ZONE` frames the alert zone
+    of the location and the circle, :attr:`MapFrame.PROVINCE` and
+    :attr:`MapFrame.REGION` its province or region, and need the location.
+
+    Raises :class:`aiodpc.DpcLocationError` when the zone to frame contains
+    no location, or the location is in no province of Italy, ``ValueError``
+    for a radius without a location or not above 0.
+    """
+    if radius_km is not None and (location is None or not radius_km > 0):
+        msg = f"A radius needs a location and more than 0 km, not {radius_km}"
+        raise ValueError(msg)
+    circle = (
+        (location.latitude, location.longitude, radius_km)
+        if location is not None and radius_km is not None
+        else None
+    )
+    area = _area(shapes, location, frame)
+    canvas = _canvas(shapes, location, frame, area=area, circle=circle)
+    drawn = []
+    shown_precipitation: set[Precipitation] = set()
+    for index, precipitation in zones:
+        path_data = _shape_path(canvas, shapes.zones[index])
+        if not path_data:
+            continue
+        color = PRECIPITATION_COLORS.get(precipitation)
+        if color:
+            shown_precipitation.add(precipitation)
+        fill = f'fill="{color}"' if color else 'fill="none"'
+        drawn.append(f'<path d="{path_data}" {fill}/>')
+    shown = _shown_phenomena(canvas, phenomena)
+    kinds = sorted({code for code, _point in shown})
+    overlays = (
+        *_area_border(canvas, _framed(shapes, location, frame, area)),
+        *(() if circle is None else (_radius(canvas, *circle),)),
+        *(_pictogram_use(code, x, y, PICTOGRAM_SIZE) for code, (x, y) in shown),
+        *_marker(canvas, location),
+    )
+    return MapDrawing(
+        kind=BulletinKind.VIGILANCE,
+        width=canvas.width,
+        height=canvas.height,
+        zones=tuple(drawn),
+        overlays=overlays,
+        definitions=tuple(
+            (_pictogram_id(code), _pictogram_symbol(code)) for code in kinds
+        ),
+        precipitation=tuple(
+            level for level in PRECIPITATION_COLORS if level in shown_precipitation
+        ),
+        phenomena=tuple(kinds),
+    )
+
+
+def criticality_zones(
+    day: Iterable[tuple[int, _Feature]],
+) -> tuple[CriticalityZone, ...]:
+    """Return the zones of a day of the criticality bulletin, from its features.
+
+    ``day`` holds each feature with the position of its shape, as
+    :meth:`aiodpc.shapes.ZoneShapes.indexed` gives them.
+    """
+    zones = []
+    for index, feature in day:
+        summary = parse_assessment(feature.properties.get(SUMMARY_PROPERTY))
+        zones.append((index, summary.level, RiskType.named_in(summary.description)))
+    return tuple(zones)
+
+
+def vigilance_zones(day: Iterable[tuple[int, _Feature]]) -> tuple[VigilanceZone, ...]:
+    """Return the zones of a day of the vigilance bulletin, from its features."""
+    return tuple((index, _precipitation(feature.properties)) for index, feature in day)
+
+
+def phenomenon_marks(phenomena: object) -> tuple[PhenomenonMark, ...]:
+    """Return the phenomena of a day, from the GeoJSON of its phenomena.
+
+    Those without a code or a position are left out. Raises
+    :class:`aiodpc.DpcParseError` for a file of an unexpected shape.
+    """
+    marks = []
+    for feature in _features(phenomena):
+        code = feature.properties.get("id_fenomeno")
+        position = _position(feature)
+        if isinstance(code, bool) or not isinstance(code, int) or position is None:
+            continue
+        marks.append((code, *position))
+    return tuple(marks)
+
+
 def draw_criticality(
     geojson: object,
     *,
@@ -291,13 +553,10 @@ def draw_criticality(
     """Return the criticality map of a day as SVG, as DPC draws its preview.
 
     ``geojson`` is the decoded GeoJSON of the day, or its
-    :class:`aiodpc.parsers.GeoJsonFeatures`. Each zone is in the color of its
-    level, with the marks of the risk the map shows there. With a
-    ``location``, a marker shows it; :attr:`MapFrame.ZONE` frames its alert
-    zone, :attr:`MapFrame.PROVINCE` and :attr:`MapFrame.REGION` its province
-    or region, and need it. Below the map, the legend of the levels and of the
-    marks of the risks is in the language of ``legend``, a
-    :class:`aiodpc.Language` or a tag such as ``"it"``; ``None`` leaves it out.
+    :class:`aiodpc.parsers.GeoJsonFeatures`; see :func:`criticality_drawing`.
+    Below the map, the legend of the levels and of the risks on the map is in
+    the language of ``legend``, a :class:`aiodpc.Language` or a tag such as
+    ``"it"``; ``None`` leaves it out.
 
     Raises :class:`aiodpc.DpcLocationError` when the zone to frame contains
     no location, or the location is in no province of Italy,
@@ -305,32 +564,13 @@ def draw_criticality(
     ``ValueError`` for a frame without a location or a language aiodpc does
     not speak.
     """
-    translate = None if legend is None else Translator(legend)
-    features = _features(geojson)
-    area = _area(features, location, frame)
-    canvas = _canvas(features, location, frame, area=area)
-    patterns: dict[str, str] = {}
-    zones = []
-    for feature in features:
-        summary = parse_assessment(feature.properties.get(SUMMARY_PROPERTY))
-        color = LEVEL_COLORS.get(summary.level)
-        risk = RiskType.named_in(summary.description)
-        if color is None:
-            fill = 'fill="none"'
-        elif summary.level.is_alert and risk is not None and risk in PATTERNS:
-            fill = f'fill="url(#{_level_pattern(patterns, summary.level, risk)})"'
-        else:
-            fill = f'fill="{color}" fill-opacity="{FILL_OPACITY}"'
-        if path_data := _path_data(canvas, feature.geometry):
-            zones.append(f'<path d="{path_data}" {fill}/>')
-    sections = () if translate is None else _criticality_legend(translate, patterns)
-    return _svg(
-        canvas,
-        definitions=patterns.values(),
-        zones=zones,
-        overlays=[*_area_border(canvas, area), *_marker(canvas, location)],
-        legend=sections,
+    if legend is not None:
+        Translator(legend)
+    shapes, (day,) = ZoneShapes.indexed([geojson])
+    drawing = criticality_drawing(
+        shapes, criticality_zones(day), location=location, frame=frame
     )
+    return drawing.svg(legend)
 
 
 def draw_vigilance(
@@ -345,15 +585,7 @@ def draw_vigilance(
     """Return the vigilance map of a day as SVG, as DPC draws its preview.
 
     ``zones`` and ``phenomena`` are the decoded GeoJSON of the day, or their
-    :class:`aiodpc.parsers.GeoJsonFeatures`. Each zone is in the color of its
-    precipitation, and each phenomenon is its pictogram
-    (:mod:`aiodpc.pictograms`); a gray disc for a code unknown to aiodpc.
-
-    With a ``location``, a marker shows it, and ``radius_km`` draws the circle
-    of that radius around it, such as the distance of the phenomena of
-    :meth:`aiodpc.VigilanceMap.at`. :attr:`MapFrame.ZONE` frames the alert zone
-    of the location and the circle, :attr:`MapFrame.PROVINCE` and
-    :attr:`MapFrame.REGION` its province or region, and need the location.
+    :class:`aiodpc.parsers.GeoJsonFeatures`; see :func:`vigilance_drawing`.
     Below the map, the legend of the precipitation and of the phenomena on
     the map is in the language of ``legend``, a :class:`aiodpc.Language` or a
     tag such as ``"it"``; ``None`` leaves it out.
@@ -364,39 +596,18 @@ def draw_vigilance(
     ``ValueError`` for a radius without a location or not above 0, or
     for a language aiodpc does not speak.
     """
-    if radius_km is not None and (location is None or not radius_km > 0):
-        msg = f"A radius needs a location and more than 0 km, not {radius_km}"
-        raise ValueError(msg)
-    translate = None if legend is None else Translator(legend)
-    features = _features(zones)
-    circle = (
-        (location.latitude, location.longitude, radius_km)
-        if location is not None and radius_km is not None
-        else None
+    if legend is not None:
+        Translator(legend)
+    shapes, (day,) = ZoneShapes.indexed([zones])
+    drawing = vigilance_drawing(
+        shapes,
+        vigilance_zones(day),
+        phenomenon_marks(phenomena),
+        location=location,
+        frame=frame,
+        radius_km=radius_km,
     )
-    area = _area(features, location, frame)
-    canvas = _canvas(features, location, frame, area=area, circle=circle)
-    drawn_zones = []
-    for feature in features:
-        color = PRECIPITATION_COLORS.get(_precipitation(feature.properties))
-        fill = f'fill="{color}"' if color else 'fill="none"'
-        if path_data := _path_data(canvas, feature.geometry):
-            drawn_zones.append(f'<path d="{path_data}" {fill}/>')
-    shown = _shown_phenomena(canvas, _features(phenomena))
-    kinds = sorted({code for code, _point in shown})
-    overlays = [
-        *_area_border(canvas, area),
-        *(() if circle is None else (_radius(canvas, *circle),)),
-        *(_pictogram_use(code, x, y, PICTOGRAM_SIZE) for code, (x, y) in shown),
-        *_marker(canvas, location),
-    ]
-    return _svg(
-        canvas,
-        definitions=[_pictogram_symbol(code) for code in kinds],
-        zones=drawn_zones,
-        overlays=overlays,
-        legend=() if translate is None else _vigilance_legend(translate, kinds),
-    )
+    return drawing.svg(legend)
 
 
 def draw_legend(
@@ -409,29 +620,22 @@ def draw_legend(
 
     The criticality map: its levels and the marks of its risks. The vigilance
     map: its precipitation and every phenomenon, by category, rather than
-    those of a day. In columns across ``width`` pixels, in ``language``, a
-    :class:`aiodpc.Language` or a tag such as ``"it"``: to show beside the
-    previews of DPC, which have no legend.
+    those of a map (:meth:`MapDrawing.legend_svg`). In columns across
+    ``width`` pixels, in ``language``, a :class:`aiodpc.Language` or a tag
+    such as ``"it"``: to show beside the previews of DPC, which have no
+    legend.
 
     Raises ``ValueError`` for a language aiodpc does not speak.
     """
     translate = Translator(language)
-    definitions: Iterable[str]
+    definitions: dict[str, str] = {}
     if kind is BulletinKind.CRITICALITY:
-        patterns: dict[str, str] = {}
-        sections = _criticality_legend(translate, patterns)
-        definitions = patterns.values()
+        sections = _criticality_legend(translate, definitions)
     else:
         codes = sorted(PHENOMENON_TYPE_CODES)
         sections = _vigilance_legend(translate, codes)
-        definitions = [_pictogram_symbol(code) for code in codes]
-    laid_out = lay_out(sections, width)
-    return _document(
-        width,
-        laid_out.height,
-        definitions,
-        f"<g {TEXT_STYLE}>{laid_out.content}</g>",
-    )
+        definitions = {_pictogram_id(code): _pictogram_symbol(code) for code in codes}
+    return _legend_document(sections, definitions.values(), width)
 
 
 def legend_texts() -> set[str]:
@@ -483,13 +687,6 @@ def simplify(points: Sequence[Point], tolerance: float) -> list[Point]:
     return [point for point, keep in zip(points, kept, strict=True) if keep]
 
 
-def _mercator(latitude: float, longitude: float) -> Point:
-    """Return a position in Web Mercator, in radians, north up."""
-    return math.radians(longitude), math.log(
-        math.tan(math.pi / 4 + math.radians(latitude) / 2)
-    )
-
-
 def _distance_to_line(point: Point, start: Point, end: Point) -> float:
     """Return the distance of a point to the line through two others."""
     (x, y), (x1, y1), (x2, y2) = point, start, end
@@ -500,7 +697,7 @@ def _distance_to_line(point: Point, start: Point, end: Point) -> float:
 
 
 def _area(
-    features: Sequence[_Feature], location: Location | None, frame: MapFrame
+    shapes: ZoneShapes, location: Location | None, frame: MapFrame
 ) -> Outline | None:
     """Return the outline of the province or region of a frame; None for others.
 
@@ -510,10 +707,8 @@ def _area(
     if frame not in {MapFrame.PROVINCE, MapFrame.REGION}:
         return None
     location = _needed(location, frame)
-    zone = next((item for item in features if _contains(item, location)), None)
-    province = province_of(
-        location, () if zone is None else _municipalities(zone.properties)
-    )
+    zone = shapes.containing(location)
+    province = province_of(location, () if zone is None else zone.municipalities)
     return outline_of(province if frame is MapFrame.PROVINCE else province.region)
 
 
@@ -526,7 +721,7 @@ def _needed(location: Location | None, frame: MapFrame) -> Location:
 
 
 def _canvas(
-    features: Sequence[_Feature],
+    shapes: ZoneShapes,
     location: Location | None,
     frame: MapFrame,
     *,
@@ -544,12 +739,12 @@ def _canvas(
     if area is not None:
         extent = area.extent(minor_islands=False)
         corners = [
-            _mercator(extent.south, extent.west),
-            _mercator(extent.north, extent.east),
-            _mercator(location.latitude, location.longitude),
+            mercator(extent.south, extent.west),
+            mercator(extent.north, extent.east),
+            mercator(location.latitude, location.longitude),
         ]
     else:
-        corners = _zone_corners(features, location)
+        corners = _zone_corners(shapes, location)
     if circle is not None:
         corners += _circle_box(*circle)
     xs = [x for x, _ in corners]
@@ -557,28 +752,41 @@ def _canvas(
     return _Canvas.around(min(xs), min(ys), max(xs), max(ys))
 
 
-def _zone_corners(features: Sequence[_Feature], location: Location) -> list[Point]:
+def _zone_corners(shapes: ZoneShapes, location: Location) -> list[Point]:
     """Return the positions of the alert zone of a location, in Web Mercator."""
-    zone = next((item for item in features if _contains(item, location)), None)
+    zone = shapes.containing(location)
     if zone is None:
         msg = "The location is not inside any DPC alert zone"
         raise DpcLocationError(msg)
-    try:
-        return [
-            _mercator(latitude, longitude)
-            for longitude, latitude, *_ in (
-                position for ring in _rings(zone.geometry) for position in ring
-            )
-        ]
-    except _GEOMETRY_ERRORS as err:
-        raise DpcParseError(_INVALID_GEOMETRY) from err
+    return [point for ring in zone.points() for point in ring]
 
 
-def _area_border(canvas: _Canvas, area: Outline | None) -> tuple[str, ...]:
-    """Return the border of the province or region of a frame, if any."""
-    if area is None:
+def _framed(
+    shapes: ZoneShapes,
+    location: Location | None,
+    frame: MapFrame,
+    area: Outline | None,
+) -> Outline | ZoneShape | None:
+    """Return what a frame shows the border of: its zone, province or region.
+
+    None for the map of Italy.
+    """
+    if frame is MapFrame.ZONE and location is not None:
+        return shapes.containing(location)
+    return area
+
+
+def _area_border(
+    canvas: _Canvas, framed: Outline | ZoneShape | None
+) -> tuple[str, ...]:
+    """Return the border of the zone, province or region of a frame, if any."""
+    if framed is None:
         return ()
-    path_data = _path_data(canvas, area.to_geojson())
+    path_data = (
+        _shape_path(canvas, framed)
+        if isinstance(framed, ZoneShape)
+        else _path_data(canvas, framed.to_geojson())
+    )
     return (
         f'<path d="{path_data}" fill="none" stroke="{AREA_BORDER_COLOR}"'
         f' stroke-width="{AREA_BORDER_WIDTH}" stroke-linejoin="round"'
@@ -588,7 +796,7 @@ def _area_border(canvas: _Canvas, area: Outline | None) -> tuple[str, ...]:
 
 def _circle_box(latitude: float, longitude: float, radius_km: float) -> list[Point]:
     """Return two corners of the box of a circle, in Web Mercator."""
-    x, y = _mercator(latitude, longitude)
+    x, y = mercator(latitude, longitude)
     radius = _mercator_radius(latitude, radius_km)
     return [(x - radius, y - radius), (x + radius, y + radius)]
 
@@ -603,33 +811,26 @@ def _mercator_radius(latitude: float, radius_km: float) -> float:
 
 
 def _path_data(canvas: _Canvas, geometry: Mapping[str, Any] | None) -> str:
-    """Return the path data of the rings of a zone on the map, simplified.
+    """Return the path data of the rings of an outline on the map, simplified.
 
     Relative moves in tenths of a pixel, computed from rounded positions so
     that no rounding error adds up along a border. Rings off the map are left
     out, before the costly simplification.
     """
-    try:
-        rings = [
-            [canvas.project(latitude, longitude) for longitude, latitude, *_ in ring]
-            for ring in _rings(geometry)
-        ]
-    except _GEOMETRY_ERRORS as err:
-        raise DpcParseError(_INVALID_GEOMETRY) from err
-    return "".join(_ring_data(ring) for ring in rings if ring and canvas.shows(ring))
+    pixels = [
+        [canvas.project(latitude, longitude) for longitude, latitude, *_ in ring]
+        for ring in rings(geometry)
+    ]
+    return "".join(_ring_data(ring) for ring in pixels if ring and canvas.shows(ring))
 
 
-def _rings(geometry: Mapping[str, Any] | None) -> Iterator[Sequence[Sequence[float]]]:
-    """Return the outer and inner rings of a Polygon or MultiPolygon."""
-    if geometry is None:
-        return
-    polygons = geometry["coordinates"]
-    if geometry["type"] == "Polygon":
-        polygons = [polygons]
-    elif geometry["type"] != "MultiPolygon":
-        raise ValueError(geometry["type"])
-    for polygon in polygons:
-        yield from polygon
+def _shape_path(canvas: _Canvas, shape: ZoneShape) -> str:
+    """Return the path data of the rings of a zone on the map, simplified.
+
+    As :func:`_path_data`, from the rings the shape keeps in Web Mercator.
+    """
+    pixels = ([canvas.place(point) for point in ring] for ring in shape.points())
+    return "".join(_ring_data(ring) for ring in pixels if ring and canvas.shows(ring))
 
 
 def _ring_data(pixels: Sequence[Point]) -> str:
@@ -673,16 +874,12 @@ def _level_pattern(patterns: dict[str, str], level: AlertLevel, risk: RiskType) 
 
 
 def _shown_phenomena(
-    canvas: _Canvas, phenomena: Sequence[_Feature]
+    canvas: _Canvas, phenomena: Iterable[PhenomenonMark]
 ) -> list[tuple[int, Point]]:
     """Return the code and pixel of each phenomenon on the map."""
     shown = []
-    for feature in phenomena:
-        code = feature.properties.get("id_fenomeno")
-        position = _position(feature)
-        if isinstance(code, bool) or not isinstance(code, int) or position is None:
-            continue
-        pixel = canvas.project(*position)
+    for code, latitude, longitude in phenomena:
+        pixel = canvas.project(latitude, longitude)
         if canvas.shows([pixel]):
             shown.append((code, pixel))
     return shown
@@ -690,7 +887,7 @@ def _shown_phenomena(
 
 def _pictogram_id(code: int) -> str:
     """Return the identifier of the symbol of the pictogram of a code."""
-    return f"phenomenon-{code}"
+    return f"{PICTOGRAM_PREFIX}{code}"
 
 
 def _pictogram_symbol(code: int) -> str:
@@ -744,22 +941,29 @@ def _color_swatch(fill: str) -> str:
 
 
 def _criticality_legend(
-    translate: Translator, patterns: dict[str, str]
+    translate: Translator,
+    patterns: dict[str, str],
+    *,
+    levels: Iterable[AlertLevel] = tuple(LEVEL_COLORS),
+    risks: Iterable[RiskType] = tuple(RiskType),
 ) -> tuple[Section, ...]:
     """Return the legend of the criticality map: the levels, then the risks.
 
     A risk is shown with the marks the map draws on the zones at the level
-    of an alert, on yellow.
+    of an alert, on yellow. Every level and risk by default; a section
+    without entries is left out.
     """
-    levels = tuple(
+    level_entries = tuple(
         Entry(
-            _color_swatch(f'fill="{color}" fill-opacity="{FILL_OPACITY}"'),
+            _color_swatch(
+                f'fill="{LEVEL_COLORS[level]}" fill-opacity="{FILL_OPACITY}"'
+            ),
             translate(level),
         )
-        for level, color in LEVEL_COLORS.items()
+        for level in levels
     )
     yellow = f'fill="{LEVEL_COLORS[AlertLevel.YELLOW]}" fill-opacity="{FILL_OPACITY}"'
-    risks = tuple(
+    risk_entries = tuple(
         Entry(
             _color_swatch(
                 f'fill="url(#{_level_pattern(patterns, AlertLevel.YELLOW, risk)})"'
@@ -768,19 +972,24 @@ def _criticality_legend(
             ),
             translate(risk),
         )
-        for risk in RiskType
+        for risk in risks
     )
-    return Section(None, levels), Section(None, risks)
+    return tuple(
+        Section(None, entries) for entries in (level_entries, risk_entries) if entries
+    )
 
 
 def _vigilance_legend(
-    translate: Translator, codes: Iterable[int]
+    translate: Translator,
+    codes: Iterable[int],
+    *,
+    precipitation: Iterable[Precipitation] = tuple(PRECIPITATION_COLORS),
 ) -> tuple[Section, ...]:
     """Return the legend of the vigilance map.
 
-    The precipitation, with the pictograms of the precipitation on the map;
-    then the other phenomena on the map, by category; then the codes aiodpc
-    does not know.
+    The precipitation, every level by default, with the pictograms of the
+    precipitation of ``codes``; then the other phenomena, by category; then
+    the codes aiodpc does not know.
     """
     entries: dict[PhenomenonCategory | None, list[Entry]] = {}
     for code in codes:
@@ -793,14 +1002,16 @@ def _vigilance_legend(
         )
         swatch = _pictogram_use(code, SWATCH / 2, SWATCH / 2, SWATCH)
         entries.setdefault(category, []).append(Entry(swatch, label))
-    precipitation = tuple(
-        Entry(_color_swatch(f'fill="{color}"'), translate(level))
-        for level, color in PRECIPITATION_COLORS.items()
+    levels = tuple(
+        Entry(_color_swatch(f'fill="{PRECIPITATION_COLORS[level]}"'), translate(level))
+        for level in precipitation
     )
+    rain = levels + tuple(entries.pop(PhenomenonCategory.PRECIPITATION, ()))
     return (
-        Section(
-            translate(PhenomenonCategory.PRECIPITATION),
-            precipitation + tuple(entries.pop(PhenomenonCategory.PRECIPITATION, ())),
+        *(
+            (Section(translate(PhenomenonCategory.PRECIPITATION), rain),)
+            if rain
+            else ()
         ),
         *(
             Section(translate(category), tuple(entries[category]))
@@ -812,11 +1023,9 @@ def _vigilance_legend(
 
 
 def _svg(
-    canvas: _Canvas,
+    drawing: MapDrawing,
     *,
     definitions: Iterable[str],
-    zones: Sequence[str],
-    overlays: Sequence[str],
     legend: Sequence[Section],
 ) -> str:
     """Return the map: the zones, what is over them, then the legend below.
@@ -825,24 +1034,37 @@ def _svg(
     below the map, and a line along its top, as a border.
     """
     below = ""
-    height = canvas.height
+    width, height = drawing.width, drawing.height
     if legend:
-        laid_out = lay_out(legend, canvas.width)
+        laid_out = lay_out(legend, width)
         below = (
-            f'<g transform="translate(0 {canvas.height})" {TEXT_STYLE}>'
-            f'<rect width="{canvas.width}" height="{laid_out.height}" fill="#fff"/>'
-            f'<path d="M0 .5H{canvas.width}" stroke="{BORDER_COLOR}"'
+            f'<g transform="translate(0 {drawing.height})" {TEXT_STYLE}>'
+            f'<rect width="{width}" height="{laid_out.height}" fill="#fff"/>'
+            f'<path d="M0 .5H{width}" stroke="{BORDER_COLOR}"'
             f' stroke-opacity="{BORDER_OPACITY}"/>{laid_out.content}</g>'
         )
         height += laid_out.height
     return _document(
-        canvas.width,
+        width,
         height,
         definitions,
         f'<g stroke="{BORDER_COLOR}" stroke-opacity="{BORDER_OPACITY}"'
         f' stroke-width="{BORDER_WIDTH}" stroke-linejoin="round"'
-        f' stroke-linecap="round" fill-rule="evenodd">{"".join(zones)}</g>'
-        f"<g>{''.join(overlays)}</g>{below}",
+        f' stroke-linecap="round" fill-rule="evenodd">{"".join(drawing.zones)}</g>'
+        f"<g>{''.join(drawing.overlays)}</g>{below}",
+    )
+
+
+def _legend_document(
+    sections: Sequence[Section], definitions: Iterable[str], width: int
+) -> str:
+    """Return a legend on its own, in columns across ``width`` pixels."""
+    laid_out = lay_out(sections, width)
+    return _document(
+        width,
+        laid_out.height,
+        definitions,
+        f"<g {TEXT_STYLE}>{laid_out.content}</g>",
     )
 
 
