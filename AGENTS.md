@@ -229,9 +229,10 @@ Facts that are easy to get wrong:
   Fixed, Removed), written for the users of the library, with its compare
   link (`[Unreleased]: .../compare/vA.B.C...HEAD`) at the end of the file.
 - The maintainer commits and runs `./publish.sh X.Y.Z [--dry-run]`. It turns
-  `## [Unreleased]` into `## [X.Y.Z] - DATE`, with its compare link, sets
-  `__version__` in `src/aiodpc/__init__.py` (the version of the package,
-  which `pyproject.toml` reads) and commits them as `Release X.Y.Z`; then it
+  `## [Unreleased]` into `## [X.Y.Z] - DATE`, with its compare link, under a
+  new empty `## [Unreleased]`, sets `__version__` in `src/aiodpc/__init__.py`
+  (the version of the package, which `pyproject.toml` reads) and commits them
+  as `Release X.Y.Z`; then it
   creates the GitHub release with the notes of that section, and the release
   workflow tests, builds and publishes to PyPI. A `## [X.Y.Z] - Unreleased`
   section, with `__version__` already X.Y.Z, is only dated.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import math
 from xml.etree import ElementTree as ET
@@ -24,18 +25,21 @@ from aiodpc.drawing import (
     HEIGHT,
     ITALY_CANVAS,
     ITALY_HEIGHT,
-    LEGEND_SCALE,
+    LEGEND_WIDTH,
     MARKER_SYMBOL,
     PICTOGRAM_SIZE,
     WIDTH,
     MapFrame,
     _decimal,
+    criticality_drawing,
+    criticality_zones,
     draw_criticality,
     draw_legend,
     draw_vigilance,
     legend_texts,
     simplify,
 )
+from aiodpc.shapes import ZoneShapes
 
 from . import CRIT_ID, PARIS, ROME, VIGI_ID, load_json
 
@@ -488,12 +492,11 @@ def test_legend_of_the_criticality_map() -> None:
     # Laid out across two thirds of the map, drawn larger: read on a phone
     background = legend.find(f"{SVG}rect")
     assert background is not None
-    assert (
-        legend.get("transform") == f"translate(0 {ITALY_HEIGHT}) scale({LEGEND_SCALE})"
-    )
-    assert background.get("width") == f"{WIDTH / LEGEND_SCALE:g}"
+    scale = WIDTH / LEGEND_WIDTH
+    assert legend.get("transform") == f"translate(0 {ITALY_HEIGHT}) scale({scale:.4g})"
+    assert background.get("width") == str(LEGEND_WIDTH)
     assert int(root.get("height", "")) == ITALY_HEIGHT + math.ceil(
-        LEGEND_SCALE * int(background.get("height", ""))
+        scale * int(background.get("height", ""))
     )
     # The risks on yellow: plain and dots, patterns of the map
     assert swatches == ["#f8f865", "#fd6767", "#f8f865", "url(#yellow-thunderstorms)"]
@@ -554,7 +557,31 @@ def test_legend_below_a_zone() -> None:
 
     assert background.get("fill") == "#fff"
     # Across the whole map, once drawn larger
-    assert background.get("width") == f"{WIDTH / LEGEND_SCALE:g}"
+    assert background.get("width") == str(LEGEND_WIDTH)
+    assert legend.get("transform", "").endswith(f"scale({WIDTH / LEGEND_WIDTH:.4g})")
+
+
+def test_legend_of_a_narrower_map() -> None:
+    """Test that a map narrower than the previews has the same legend, scaled.
+
+    The legend of a region taller than wide, 682 pixels wide, laid out across
+    two thirds of its own width, fell into a single column.
+    """
+    shapes, (day,) = ZoneShapes.indexed([load_json("criticality_today.json")])
+    wide = criticality_drawing(shapes, criticality_zones(day))
+    narrow = dataclasses.replace(wide, width=682)
+    wide_legend, narrow_legend = (
+        parse(drawing.svg()).findall(f"{SVG}g")[2] for drawing in (wide, narrow)
+    )
+
+    # The same columns, scaled to the width of each map
+    assert len(narrow_legend)
+    assert [ET.tostring(element) for element in narrow_legend] == [
+        ET.tostring(element) for element in wide_legend
+    ]
+    assert narrow_legend.get("transform") == (
+        f"translate(0 {ITALY_HEIGHT}) scale({682 / LEGEND_WIDTH:.4g})"
+    )
 
 
 def test_whole_legend_of_the_criticality_map() -> None:

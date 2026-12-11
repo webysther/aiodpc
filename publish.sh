@@ -19,8 +19,9 @@
 # Before publishing, CHANGELOG.md must have a "## [VERSION]" section, and
 # __version__ in src/aiodpc/__init__.py must be VERSION; "Unreleased" in its
 # title is replaced by today's date and committed. Without that section, its
-# "## [Unreleased]" section becomes it: dated, with its compare link, and
-# __version__ set to VERSION, in the same commit.
+# "## [Unreleased]" section becomes it: dated, with its compare link, below a
+# new empty "## [Unreleased]", and __version__ set to VERSION, in the same
+# commit.
 set -euo pipefail
 
 readonly CHANGELOG=CHANGELOG.md
@@ -206,18 +207,19 @@ changelog_notes() {
 }
 
 # Turn the [Unreleased] section of the changelog into the section of the
-# version, dated today, with its compare link in place of that of
-# [Unreleased], and set the version of the package.
+# version, dated today, with its compare link, below a new empty [Unreleased]
+# section comparing the version with HEAD; and set the version of the package.
 open_release_section() {
   local previous updated
   previous=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$CHANGELOG" | head -n 1)
   [[ -n $previous ]] || die "$CHANGELOG has no earlier version to compare $version with"
   updated=$(mktemp)
   awk -v from="$UNRELEASED_HEADING" -v to="$heading - $release_date" \
+    -v unreleased="[Unreleased]: $REPOSITORY_URL/compare/v$version...HEAD" \
     -v link="[$version]: $REPOSITORY_URL/compare/v$previous...v$version" '
-      $0 == from { $0 = to }
-      /^\[Unreleased\]:/ { $0 = link; linked = 1 }
-      !linked && /^\[[0-9]/ { print link; linked = 1 }
+      $0 == from { print; print ""; $0 = to }
+      /^\[Unreleased\]:/ { print unreleased; $0 = link; linked = 1 }
+      !linked && /^\[[0-9]/ { print unreleased; print link; linked = 1 }
       { print }
     ' "$CHANGELOG" >"$updated"
   mv "$updated" "$CHANGELOG"
