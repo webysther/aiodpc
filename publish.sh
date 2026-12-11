@@ -16,13 +16,17 @@
 #                                 commits, to paper-rN.pdf and
 #                                 paper-rN-title-page.pdf (ignored by git)
 #
-# Before publishing, __version__ in src/aiodpc/__init__.py must be VERSION and
-# CHANGELOG.md must have a "## [VERSION]" section; "Unreleased" in its title is
-# replaced by today's date and committed.
+# Before publishing, CHANGELOG.md must have a "## [VERSION]" section, and
+# __version__ in src/aiodpc/__init__.py must be VERSION; "Unreleased" in its
+# title is replaced by today's date and committed. Without that section, its
+# "## [Unreleased]" section becomes it: dated, with its compare link, and
+# __version__ set to VERSION, in the same commit.
 set -euo pipefail
 
 readonly CHANGELOG=CHANGELOG.md
 readonly VERSION_FILE=src/aiodpc/__init__.py
+readonly REPOSITORY_URL=https://github.com/webysther/aiodpc
+readonly UNRELEASED_HEADING="## [Unreleased]"
 readonly BRANCH=main
 # How many releases "list" shows
 readonly LIST_LIMIT=20
@@ -189,27 +193,59 @@ esac
   die "invalid version '$version', expected X.Y.Z (e.g. 0.2.0)"
 readonly tag="v$version"
 readonly heading="## [$version]"
+release_date=$(date +%F)
+readonly release_date
 
-# The section of the version in the changelog, without its heading.
+# The section of a heading in the changelog, without its heading.
 changelog_notes() {
-  awk -v heading="$heading" '
+  awk -v heading="$1" '
     index($0, heading) == 1 { found = 1; next }
-    /^## \[/ || /^\[[0-9]/ { found = 0 }
+    /^## \[/ || /^\[[0-9]/ || /^\[Unreleased\]:/ { found = 0 }
     found
   ' "$CHANGELOG" | sed '/./,$!d'
 }
 
+# Turn the [Unreleased] section of the changelog into the section of the
+# version, dated today, with its compare link in place of that of
+# [Unreleased], and set the version of the package.
+open_release_section() {
+  local previous updated
+  previous=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$CHANGELOG" | head -n 1)
+  [[ -n $previous ]] || die "$CHANGELOG has no earlier version to compare $version with"
+  updated=$(mktemp)
+  awk -v from="$UNRELEASED_HEADING" -v to="$heading - $release_date" \
+    -v link="[$version]: $REPOSITORY_URL/compare/v$previous...v$version" '
+      $0 == from { $0 = to }
+      /^\[Unreleased\]:/ { $0 = link; linked = 1 }
+      !linked && /^\[[0-9]/ { print link; linked = 1 }
+      { print }
+    ' "$CHANGELOG" >"$updated"
+  mv "$updated" "$CHANGELOG"
+  updated=$(mktemp)
+  awk -v version="$version" '
+    /^__version__ = "/ { $0 = "__version__ = \"" version "\"" }
+    { print }
+  ' "$VERSION_FILE" >"$updated"
+  mv "$updated" "$VERSION_FILE"
+}
+
 notes_file=$(mktemp)
 trap 'rm -f "$notes_file"' EXIT
-changelog_notes >"$notes_file"
-[[ -n $(tr -d '[:space:]' <"$notes_file") ]] ||
-  die "$CHANGELOG has no notes for $version: add a '$heading - Unreleased' section"
+from_unreleased=false
+changelog_notes "$heading" >"$notes_file"
+if [[ -z $(tr -d '[:space:]' <"$notes_file") ]]; then
+  changelog_notes "$UNRELEASED_HEADING" >"$notes_file"
+  [[ -n $(tr -d '[:space:]' <"$notes_file") ]] ||
+    die "$CHANGELOG has no notes for $version: add a '$UNRELEASED_HEADING' section"
+  from_unreleased=true
+fi
 
 step "Notes of $tag"
 cat "$notes_file"
 
 # An existing release only gets its notes updated.
 if gh release view "$tag" >/dev/null 2>&1; then
+  $from_unreleased && die "$tag is already published, and $CHANGELOG has no '$heading' section"
   step "$tag is already published: updating its notes"
   run gh release edit "$tag" --notes-file "$notes_file"
   $dry_run || echo "Done: $(gh release view "$tag" --json url --jq .url)"
@@ -225,8 +261,12 @@ git fetch --quiet origin "$BRANCH"
 git merge-base --is-ancestor "origin/$BRANCH" HEAD ||
   check "$BRANCH is behind origin/$BRANCH: pull first"
 code_version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$VERSION_FILE")
-[[ $code_version == "$version" ]] ||
-  check "$VERSION_FILE has version $code_version, not $version"
+if $from_unreleased; then
+  echo "The $UNRELEASED_HEADING section becomes $version; $VERSION_FILE: $code_version -> $version"
+else
+  [[ $code_version == "$version" ]] ||
+    check "$VERSION_FILE has version $code_version, not $version"
+fi
 git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null &&
   check "the tag $tag already exists on GitHub"
 
@@ -243,13 +283,22 @@ if ((problems)); then
   die "dry run: $problems problem(s) would stop the release"
 fi
 
-if grep -qxF "$heading - Unreleased" "$CHANGELOG"; then
+if $from_unreleased; then
+  step "Turning the $UNRELEASED_HEADING section of $CHANGELOG into $version"
+  if $dry_run; then
+    echo "[dry-run] '$UNRELEASED_HEADING' -> '$heading - $release_date', its compare link," \
+      "__version__ = \"$version\" in $VERSION_FILE, commit"
+  else
+    open_release_section
+    git commit --quiet -m "Release $version" -- "$CHANGELOG" "$VERSION_FILE"
+  fi
+elif grep -qxF "$heading - Unreleased" "$CHANGELOG"; then
   step "Dating the $version section of $CHANGELOG"
   if $dry_run; then
-    echo "[dry-run] '$heading - Unreleased' -> '$heading - $(date +%F)', commit"
+    echo "[dry-run] '$heading - Unreleased' -> '$heading - $release_date', commit"
   else
     dated=$(mktemp)
-    awk -v from="$heading - Unreleased" -v to="$heading - $(date +%F)" \
+    awk -v from="$heading - Unreleased" -v to="$heading - $release_date" \
       '$0 == from { $0 = to } { print }' "$CHANGELOG" >"$dated"
     mv "$dated" "$CHANGELOG"
     git commit --quiet -m "Release $version" -- "$CHANGELOG"
