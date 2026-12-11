@@ -5,6 +5,15 @@ All notable changes to aiodpc. The format follows
 [Semantic Versioning](https://semver.org/): before 1.0, a minor version may
 change the API.
 
+## [Unreleased]
+
+### Changed
+
+- The legend below a drawn map is drawn 1.5 times as large, laid out across
+  two thirds of the map, so that it can be read where the map is shown at
+  half its width, as in a card of a dashboard or on a phone. The legend of
+  the whole of Italy keeps two columns; `legend_svg()` is unchanged.
+
 ## [0.12.0] - 2026-12-11
 
 ### Added
@@ -358,6 +367,7 @@ First release.
   `DpcLocationError`.
 - Pure parsing functions, no Home Assistant dependency, fully typed.
 
+[Unreleased]: https://github.com/webysther/aiodpc/compare/v0.12.0...HEAD
 [0.12.0]: https://github.com/webysther/aiodpc/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/webysther/aiodpc/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/webysther/aiodpc/compare/v0.9.0...v0.10.0

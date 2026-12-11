@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -23,6 +24,7 @@ from aiodpc.drawing import (
     HEIGHT,
     ITALY_CANVAS,
     ITALY_HEIGHT,
+    LEGEND_SCALE,
     MARKER_SYMBOL,
     PICTOGRAM_SIZE,
     WIDTH,
@@ -483,8 +485,16 @@ def test_legend_of_the_criticality_map() -> None:
         "Hydraulic risk",
         "Thunderstorm risk",
     ]
-    assert legend.get("transform") == f"translate(0 {ITALY_HEIGHT})"
-    assert int(root.get("height", "")) > ITALY_HEIGHT
+    # Laid out across two thirds of the map, drawn larger: read on a phone
+    background = legend.find(f"{SVG}rect")
+    assert background is not None
+    assert (
+        legend.get("transform") == f"translate(0 {ITALY_HEIGHT}) scale({LEGEND_SCALE})"
+    )
+    assert background.get("width") == f"{WIDTH / LEGEND_SCALE:g}"
+    assert int(root.get("height", "")) == ITALY_HEIGHT + math.ceil(
+        LEGEND_SCALE * int(background.get("height", ""))
+    )
     # The risks on yellow: plain and dots, patterns of the map
     assert swatches == ["#f8f865", "#fd6767", "#f8f865", "url(#yellow-thunderstorms)"]
     assert {pattern.get("id") for pattern in root.iter(f"{SVG}pattern")} == {
@@ -543,7 +553,8 @@ def test_legend_below_a_zone() -> None:
     background = child(legend, "rect")
 
     assert background.get("fill") == "#fff"
-    assert background.get("width") == str(WIDTH)
+    # Across the whole map, once drawn larger
+    assert background.get("width") == f"{WIDTH / LEGEND_SCALE:g}"
 
 
 def test_whole_legend_of_the_criticality_map() -> None:

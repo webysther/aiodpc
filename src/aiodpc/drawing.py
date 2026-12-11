@@ -117,6 +117,14 @@ PRIME_MERIDIAN_X: Final = -194.98
 EQUATOR_Y: Final = 2477.66
 """Vertical pixel of the equator in the previews."""
 
+LEGEND_SCALE: Final = 1.5
+"""How much larger the legend below a map is drawn than one on its own: a
+map is shown at about half its width (350 pixels, the width of a phone or of
+a column of a dashboard), where a legend laid out across two thirds of the
+map reads at 10 pixels, and the legend of the whole of Italy still fits in
+two columns. Twice as large reads at 13 pixels, but in one column that legend
+is taller than the map."""
+
 ZONE_MARGIN: Final = 0.15
 """Room around an alert zone in its frame, as a share of its size: enough to
 see the zones that border it."""
@@ -1031,19 +1039,24 @@ def _svg(
     """Return the map: the zones, what is over them, then the legend below.
 
     The legend has its own white, over the zones of a zone frame that go on
-    below the map, and a line along its top, as a border.
+    below the map, and a line along its top, as a border. It is laid out
+    across the width of the map divided by ``LEGEND_SCALE`` and drawn that
+    much larger, to be read where the map is shown smaller.
     """
     below = ""
     width, height = drawing.width, drawing.height
     if legend:
-        laid_out = lay_out(legend, width)
+        laid_out = lay_out(legend, math.floor(width / LEGEND_SCALE))
+        room = f"{width / LEGEND_SCALE:g}"
         below = (
-            f'<g transform="translate(0 {drawing.height})" {TEXT_STYLE}>'
-            f'<rect width="{width}" height="{laid_out.height}" fill="#fff"/>'
-            f'<path d="M0 .5H{width}" stroke="{BORDER_COLOR}"'
-            f' stroke-opacity="{BORDER_OPACITY}"/>{laid_out.content}</g>'
+            f'<g transform="translate(0 {drawing.height}) scale({LEGEND_SCALE})"'
+            f" {TEXT_STYLE}>"
+            f'<rect width="{room}" height="{laid_out.height}" fill="#fff"/>'
+            f'<path d="M0 .25H{room}" stroke="{BORDER_COLOR}"'
+            f' stroke-opacity="{BORDER_OPACITY}" stroke-width=".5"/>'
+            f"{laid_out.content}</g>"
         )
-        height += laid_out.height
+        height += math.ceil(laid_out.height * LEGEND_SCALE)
     return _document(
         width,
         height,
