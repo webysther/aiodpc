@@ -7,6 +7,8 @@ change the API.
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-11
+
 ### Fixed
 
 - The legend below a drawn map narrower than the previews, such as of a
@@ -377,7 +379,8 @@ First release.
   `DpcLocationError`.
 - Pure parsing functions, no Home Assistant dependency, fully typed.
 
-[Unreleased]: https://github.com/webysther/aiodpc/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/webysther/aiodpc/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/webysther/aiodpc/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/webysther/aiodpc/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/webysther/aiodpc/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/webysther/aiodpc/compare/v0.10.0...v0.11.0
