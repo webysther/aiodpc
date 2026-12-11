@@ -7,6 +7,16 @@ change the API.
 
 ## [Unreleased]
 
+### Added
+
+- A drawn map in SVG is dark where it is shown dark, such as in the dark
+  theme of Home Assistant or of a browser: its sea, the zones without
+  precipitation, the borders and the legend take dark colors, and the levels
+  a little more of their color, to stay as told apart; the precipitation, the
+  pictograms and the marker keep the colors of DPC. A PNG stays light. The
+  elements that change are of the classes `paper`, `border`, `mark`,
+  `level`, `text` and `radius`.
+
 ## [0.12.3] - 2026-12-11
 
 ### Added

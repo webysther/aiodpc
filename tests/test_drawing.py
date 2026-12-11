@@ -22,6 +22,7 @@ from aiodpc import (
 from aiodpc.drawing import (
     AREA_BORDER_WIDTH,
     BORDER_WIDTH,
+    DARK_STYLE,
     HEIGHT,
     ITALY_CANVAS,
     ITALY_HEIGHT,
@@ -695,3 +696,43 @@ def test_map_shown_no_taller_than_asked() -> None:
     assert (root.get("width"), root.get("height")) == ("467", "600")
     # Shorter than asked: at its pixels
     assert (unsized.get("width"), unsized.get("height")) == (str(WIDTH), "800")
+
+
+def test_dark_where_the_viewer_is() -> None:
+    """Test that a map has the classes its dark colors are given by.
+
+    The paper, the borders, the marks of the risks, the levels, the texts of
+    the legend and the radius; the pictograms and the marker keep theirs.
+    """
+    criticality = parse(
+        draw_criticality(load_json("criticality_today.json"), legend="it")
+    )
+    vigilance = parse(
+        draw_vigilance(
+            load_json("vigilance_oggi.json"),
+            load_json("phenomena_oggi.json"),
+            location=ROME,
+            radius_km=50,
+        )
+    )
+
+    def classes(root: ET.Element) -> set[str]:
+        return {
+            name for element in root.iter() for name in element.get("class", "").split()
+        }
+
+    for root in (criticality, vigilance):
+        assert child(root, "style").text == DARK_STYLE
+        assert child(root, "rect").get("class") == "paper"
+        assert zones_group(root).get("class") == "border"
+        assert "text" in legend_group(root).get("class", "")
+    assert {"paper", "border", "level", "mark", "text"} <= classes(criticality)
+    assert {"paper", "border", "radius", "text"} <= classes(vigilance)
+    # No precipitation is the paper, as its swatch
+    (none,) = (
+        element
+        for element in parse(draw_legend(BulletinKind.VIGILANCE)).iter(f"{SVG}rect")
+        if element.get("fill") == "#ffffff"
+    )
+    assert none.get("class") == "border paper"
+    assert not any(element.get("class") for element in vigilance.iter(f"{SVG}symbol"))

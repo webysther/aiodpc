@@ -10,7 +10,13 @@ import pytest
 from fontTools.ttLib import TTFont
 
 from aiodpc import BulletinKind, CriticalityMap, ImageFormat, VigilanceMap
-from aiodpc.drawing import ITALY_HEIGHT, WIDTH, draw_legend, legend_texts
+from aiodpc.drawing import (
+    DARK_STYLE,
+    ITALY_HEIGHT,
+    WIDTH,
+    draw_legend,
+    legend_texts,
+)
 from aiodpc.raster import FONTS, SCALE, to_png
 
 from . import CRIT_ID, VIGI_ID, load_json
@@ -71,3 +77,7 @@ def test_maps_draw_as_png() -> None:
     assert weather is not None
     assert png_size(weather) == (WIDTH * SCALE, ITALY_HEIGHT * SCALE)
     assert isinstance(vigilance.draw(TODAY, image_format=ImageFormat.SVG), str)
+    # Light as the previews: resvg leaves out the colors of a dark viewer
+    svg = criticality.draw(TODAY, legend=None)
+    assert isinstance(svg, str)
+    assert critical == to_png(svg.replace(f"<style>{DARK_STYLE}</style>", ""))

@@ -515,7 +515,10 @@ or the precipitation and the phenomena, in the language of `legend` (English
 by default, `None` for no legend): only those the map shows, so the legend of
 a zone is a line or two, and a map with nothing to name has none. The map is SVG text by
 default, or PNG bytes with `image_format=ImageFormat.PNG`. `None` when the
-bulletin does not cover the day.
+bulletin does not cover the day. Shown where the viewer is dark, such as a
+page in a dark theme, the SVG is dark too: its paper, borders and legend,
+with the colors of DPC for the levels, the precipitation and the phenomena.
+A PNG is light, as the previews.
 
 ```python
 import asyncio

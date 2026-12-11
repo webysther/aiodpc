@@ -75,9 +75,11 @@ WIDE_CHARACTER_WIDTH: Final = 1.0
 share of the size."""
 
 TEXT_STYLE: Final = (
-    f'font-family="{FONT_FAMILY}" font-size="{FONT_SIZE}" fill="{TEXT_COLOR}"'
+    f'class="text" font-family="{FONT_FAMILY}" font-size="{FONT_SIZE}"'
+    f' fill="{TEXT_COLOR}"'
 )
-"""The attributes of the group of a legend, which its texts inherit."""
+"""The attributes of the group of a legend, which its texts inherit: of the
+class ``text``, which the maps color otherwise where the viewer is dark."""
 
 
 @dataclass(frozen=True, slots=True)

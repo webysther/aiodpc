@@ -194,11 +194,11 @@ DOT_RADIUS: Final = 1.25
 
 PATTERNS: Final[Mapping[RiskType, str]] = {
     RiskType.HYDROGEOLOGICAL: (
-        f'<path d="M-1-1 10 10M8-1 10 1M-1 8 1 10" stroke="{BORDER_COLOR}"'
+        f'<path class="mark" d="M-1-1 10 10M8-1 10 1M-1 8 1 10" stroke="{BORDER_COLOR}"'
         f' stroke-opacity="{BORDER_OPACITY}" stroke-width="{STRIPE_WIDTH}"/>'
     ),
     RiskType.THUNDERSTORMS: (
-        f'<circle cx="1" cy="1" r="{DOT_RADIUS}" fill="{BORDER_COLOR}"'
+        f'<circle class="mark" cx="1" cy="1" r="{DOT_RADIUS}" fill="{BORDER_COLOR}"'
         f' fill-opacity="{BORDER_OPACITY}"/>'
     ),
 }
@@ -246,6 +246,42 @@ AREA_BORDER_COLOR: Final = "#000"
 AREA_BORDER_WIDTH: Final = 3.5
 """Width of the border of the zone, province or region of a frame, in pixels:
 wider and darker than the borders of the zones, which cross it."""
+
+DARK_PAPER: Final = "#1c1c1c"
+"""Color of the sea and of the zones without precipitation where the viewer
+is dark: the cards of the dark theme of Home Assistant."""
+
+DARK_INK: Final = "#fff"
+"""Color of the borders and of the marks of the risks where the viewer is
+dark, at the opacity of the black ones: light lines on the dark paper."""
+
+DARK_TEXT: Final = "#e1e1e1"
+"""Color of the texts of the legend where the viewer is dark: the text of
+the dark theme of Home Assistant."""
+
+DARK_RADIUS: Final = "#7b93ff"
+"""Color of the radius where the viewer is dark: its blue, lighter, to be
+seen on the dark paper."""
+
+DARK_LEVEL_OPACITY: Final = 0.8
+"""Opacity of the colors of the levels where the viewer is dark: at
+``FILL_OPACITY`` on the dark paper, yellow is olive; at 80%, mustard, still
+yellow beside the orange."""
+
+DARK_STYLE: Final = (
+    "@media (prefers-color-scheme:dark){"
+    f".paper{{fill:{DARK_PAPER}}}"
+    f".level{{fill-opacity:{DARK_LEVEL_OPACITY}}}"
+    f".border{{stroke:{DARK_INK}}}"
+    f".mark{{fill:{DARK_INK};stroke:{DARK_INK}}}"
+    f".text{{fill:{DARK_TEXT}}}"
+    f".radius{{fill:{DARK_RADIUS};stroke:{DARK_RADIUS}}}"
+    "}"
+)
+"""The colors of a map where the viewer is dark, such as Home Assistant in
+its dark theme: a browser draws an image in the color scheme of the page
+that shows it. The colors of the levels, of the precipitation, of the
+pictograms and of the marker stay those of DPC. A PNG is light."""
 
 
 class MapFrame(StrEnum):
@@ -445,7 +481,7 @@ def criticality_drawing(
         elif level.is_alert and risk is not None and risk in PATTERNS:
             fill = f'fill="url(#{_level_pattern(patterns, level, risk)})"'
         else:
-            fill = f'fill="{color}" fill-opacity="{FILL_OPACITY}"'
+            fill = f'class="level" {_level_fill(level)}'
         if color is not None:
             levels.add(level)
             if level.is_alert and risk is not None:
@@ -512,7 +548,8 @@ def vigilance_drawing(
         if color:
             shown_precipitation.add(precipitation)
         fill = f'fill="{color}"' if color else 'fill="none"'
-        drawn.append(f'<path d="{path_data}" {fill}/>')
+        paper = ' class="paper"' if color and _paper(precipitation) else ""
+        drawn.append(f'<path{paper} d="{path_data}" {fill}/>')
     shown = _shown_phenomena(canvas, phenomena)
     kinds = sorted({code for code, _point in shown})
     overlays = (
@@ -818,7 +855,8 @@ def _area_border(
         else _path_data(canvas, framed.to_geojson())
     )
     return (
-        f'<path d="{path_data}" fill="none" stroke="{AREA_BORDER_COLOR}"'
+        f'<path class="border" d="{path_data}" fill="none"'
+        f' stroke="{AREA_BORDER_COLOR}"'
         f' stroke-width="{AREA_BORDER_WIDTH}" stroke-linejoin="round"'
         ' stroke-linecap="round"/>',
     )
@@ -896,8 +934,8 @@ def _level_pattern(patterns: dict[str, str], level: AlertLevel, risk: RiskType) 
         patterns[name] = (
             f'<pattern id="{name}" width="{PATTERN_SIZE}" height="{PATTERN_SIZE}"'
             ' patternUnits="userSpaceOnUse">'
-            f'<rect width="{PATTERN_SIZE}" height="{PATTERN_SIZE}"'
-            f' fill="{LEVEL_COLORS[level]}" fill-opacity="{FILL_OPACITY}"/>'
+            f'<rect class="level" width="{PATTERN_SIZE}" height="{PATTERN_SIZE}"'
+            f" {_level_fill(level)}/>"
             f"{PATTERNS[risk]}</pattern>"
         )
     return name
@@ -955,16 +993,32 @@ def _radius(
     x, y = canvas.project(latitude, longitude)
     radius = canvas.scale * _mercator_radius(latitude, radius_km)
     return (
-        f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{radius:.1f}" fill="{RADIUS_COLOR}"'
+        f'<circle class="radius" cx="{x:.1f}" cy="{y:.1f}" r="{radius:.1f}"'
+        f' fill="{RADIUS_COLOR}"'
         f' fill-opacity="{RADIUS_FILL_OPACITY}" stroke="{RADIUS_COLOR}"'
         f' stroke-width="{RADIUS_WIDTH}" stroke-dasharray="{RADIUS_DASH}"/>'
     )
 
 
-def _color_swatch(fill: str) -> str:
-    """Return the swatch of a color: a square with the border of the zones."""
+def _paper(precipitation: Precipitation) -> bool:
+    """Return whether a precipitation is drawn as the paper: none is."""
+    return precipitation is Precipitation.NONE
+
+
+def _level_fill(level: AlertLevel) -> str:
+    """Return the fill of a level: its color, at ``FILL_OPACITY``."""
+    return f'fill="{LEVEL_COLORS[level]}" fill-opacity="{FILL_OPACITY}"'
+
+
+def _color_swatch(fill: str, *, role: str = "") -> str:
+    """Return the swatch of a color: a square with the border of the zones.
+
+    ``role`` is the class of what it names (``level``, ``paper``), colored as
+    it where the viewer is dark.
+    """
+    classes = f"border {role}".strip()
     return (
-        f'<rect x=".5" y=".5" width="{SWATCH - 1}"'
+        f'<rect class="{classes}" x=".5" y=".5" width="{SWATCH - 1}"'
         f' height="{SWATCH - 1}" {fill} stroke="{BORDER_COLOR}"'
         f' stroke-opacity="{BORDER_OPACITY}"/>'
     )
@@ -985,21 +1039,18 @@ def _criticality_legend(
     """
     level_entries = tuple(
         Entry(
-            _color_swatch(
-                f'fill="{LEVEL_COLORS[level]}" fill-opacity="{FILL_OPACITY}"'
-            ),
+            _color_swatch(_level_fill(level), role="level"),
             translate(level),
         )
         for level in levels
     )
-    yellow = f'fill="{LEVEL_COLORS[AlertLevel.YELLOW]}" fill-opacity="{FILL_OPACITY}"'
     risk_entries = tuple(
         Entry(
             _color_swatch(
                 f'fill="url(#{_level_pattern(patterns, AlertLevel.YELLOW, risk)})"'
-                if risk in PATTERNS
-                else yellow
-            ),
+            )
+            if risk in PATTERNS
+            else _color_swatch(_level_fill(AlertLevel.YELLOW), role="level"),
             translate(risk),
         )
         for risk in risks
@@ -1033,7 +1084,13 @@ def _vigilance_legend(
         swatch = _pictogram_use(code, SWATCH / 2, SWATCH / 2, SWATCH)
         entries.setdefault(category, []).append(Entry(swatch, label))
     levels = tuple(
-        Entry(_color_swatch(f'fill="{PRECIPITATION_COLORS[level]}"'), translate(level))
+        Entry(
+            _color_swatch(
+                f'fill="{PRECIPITATION_COLORS[level]}"',
+                role="paper" if _paper(level) else "",
+            ),
+            translate(level),
+        )
         for level in precipitation
     )
     rain = levels + tuple(entries.pop(PhenomenonCategory.PRECIPITATION, ()))
@@ -1084,8 +1141,9 @@ def _svg(
         below = (
             f'<g transform="translate(0 {_pixels(drawing.height * shrink)})'
             f' scale({scale:.4g})" {TEXT_STYLE}>'
-            f'<rect width="{LEGEND_WIDTH}" height="{laid_out.height}" fill="#fff"/>'
-            f'<path d="M0 .25H{LEGEND_WIDTH}" stroke="{BORDER_COLOR}"'
+            f'<rect class="paper" width="{LEGEND_WIDTH}" height="{laid_out.height}"'
+            ' fill="#fff"/>'
+            f'<path class="border" d="M0 .25H{LEGEND_WIDTH}" stroke="{BORDER_COLOR}"'
             f' stroke-opacity="{BORDER_OPACITY}" stroke-width=".5"/>'
             f"{laid_out.content}</g>"
         )
@@ -1102,7 +1160,7 @@ def _svg(
         )
     map_body = (
         f"<g{frame}>"
-        f'<g stroke="{BORDER_COLOR}" stroke-opacity="{BORDER_OPACITY}"'
+        f'<g class="border" stroke="{BORDER_COLOR}" stroke-opacity="{BORDER_OPACITY}"'
         f' stroke-width="{BORDER_WIDTH}" stroke-linejoin="round"'
         f' stroke-linecap="round" fill-rule="evenodd">{"".join(drawing.zones)}</g>'
         f"<g>{''.join(drawing.overlays)}</g></g>"
@@ -1144,7 +1202,7 @@ def _document(
     *,
     shown: tuple[int, int] | None = None,
 ) -> str:
-    """Return an SVG document, white as the previews.
+    """Return an SVG document, white as the previews, dark where the viewer is.
 
     Of ``width`` by ``height`` pixels, shown at that size or at ``shown``.
     """
@@ -1153,6 +1211,8 @@ def _document(
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}"'
         f' width="{shown_width}" height="{shown_height}">'
+        f"<style>{DARK_STYLE}</style>"
         + (f"<defs>{defs}</defs>" if defs else "")
-        + f'<rect width="{width}" height="{height}" fill="#fff"/>{body}</svg>'
+        + f'<rect class="paper" width="{width}" height="{height}" fill="#fff"/>'
+        + f"{body}</svg>"
     )
