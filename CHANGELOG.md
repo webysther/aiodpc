@@ -7,6 +7,23 @@ change the API.
 
 ## [Unreleased]
 
+### Added
+
+- `MapDrawing.svg(shown_height=...)`: the height a map is shown at where
+  nothing else sizes it, such as in the dialog of an image in Home
+  Assistant, which shows an image at its size and scrolls when it is taller
+  than the window. The map keeps its pixels in its `viewBox`, sharp at any
+  size.
+
+### Changed
+
+- A drawn map with its legend is no taller than the previews of DPC (900
+  pixels), so that it is shown whole where they are, such as in the dialog of
+  the image in Home Assistant, without scrolling: the map shrinks to leave its
+  legend room, centered, down to two thirds of its height; a longer legend
+  makes the image taller. The SVG of a map now has one group, the map
+  (its zones, then what is over them), followed by the group of the legend.
+
 ## [0.12.2] - 2026-12-11
 
 ### Fixed

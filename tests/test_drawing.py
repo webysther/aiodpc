@@ -28,6 +28,7 @@ from aiodpc.drawing import (
     LEGEND_WIDTH,
     MARKER_SYMBOL,
     PICTOGRAM_SIZE,
+    SMALLEST_MAP_SHARE,
     WIDTH,
     MapFrame,
     _decimal,
@@ -60,22 +61,37 @@ def child(element: ET.Element, tag: str) -> ET.Element:
     return found
 
 
+def map_group(root: ET.Element) -> ET.Element:
+    """Return the group of the map: its zones, then what is over them."""
+    return root.findall(f"{SVG}g")[0]
+
+
+def legend_group(root: ET.Element) -> ET.Element:
+    """Return the group of the legend, below the map."""
+    groups = root.findall(f"{SVG}g")
+    assert len(groups) == 2, "a map with a legend has its group, then the legend"
+    return groups[1]
+
+
+def zones_group(root: ET.Element) -> ET.Element:
+    """Return the group of the zones of a map."""
+    return map_group(root).findall(f"{SVG}g")[0]
+
+
 def zone_fills(svg: str) -> list[str | None]:
     """Return the fill of each zone of a map, in the order of the file."""
-    zones = parse(svg).findall(f"{SVG}g")[0]
+    zones = zones_group(parse(svg))
     return [path.get("fill") for path in zones.findall(f"{SVG}path")]
 
 
 def overlays(svg: str) -> ET.Element:
     """Return the group of what is drawn over the zones."""
-    return parse(svg).findall(f"{SVG}g")[1]
+    return map_group(parse(svg)).findall(f"{SVG}g")[1]
 
 
 def legend_lines(svg: str) -> list[str | None]:
     """Return the lines of text of the legend, column by column."""
-    groups = parse(svg).findall(f"{SVG}g")
-    assert len(groups) == 3, "a map with a legend has three groups"
-    return [text.text for text in groups[2].iter(f"{SVG}text")]
+    return [text.text for text in legend_group(parse(svg)).iter(f"{SVG}text")]
 
 
 def test_italy_is_in_the_frame_of_the_previews() -> None:
@@ -85,7 +101,8 @@ def test_italy_is_in_the_frame_of_the_previews() -> None:
     # The pixels of the previews, without the empty sea below Lampedusa
     assert root.get("viewBox") == f"0 0 {WIDTH} {ITALY_HEIGHT}"
     assert (root.get("width"), root.get("height")) == ("700", "800")
-    assert len(root.findall(f"{SVG}g")) == 2  # the zones and overlays, no legend
+    assert len(root.findall(f"{SVG}g")) == 1  # the map, no legend
+    assert map_group(root).attrib == {}  # whole, neither shrunk nor clipped
     # Rome, where the zone "Bacini di Roma" is in the preview of 20261114_1424
     assert ITALY_CANVAS.project(41.9, 12.5) == pytest.approx((372.8, 378.1), abs=0.1)
 
@@ -257,7 +274,7 @@ def test_frame_of_the_zone_holds_the_radius() -> None:
 
     # Drawn larger: the same pixels cover more ground
     assert zone.get("width") == wider.get("width") == str(WIDTH)
-    circle = wider.findall(f"{SVG}g")[1].find(f"{SVG}circle")
+    circle = map_group(wider).findall(f"{SVG}g")[1].find(f"{SVG}circle")
     assert circle is not None
     assert float(circle.get("r", "")) < WIDTH / 2
 
@@ -413,9 +430,7 @@ def test_decimal(tenths: int, text: str) -> None:
 
 def test_borders() -> None:
     """Test that the zones share the style of the borders of the previews."""
-    zones = parse(draw_criticality(load_json("criticality_today.json"))).findall(
-        f"{SVG}g"
-    )[0]
+    zones = zones_group(parse(draw_criticality(load_json("criticality_today.json"))))
 
     assert zones.get("stroke-width") == str(BORDER_WIDTH)
     assert zones.get("fill-rule") == "evenodd"
@@ -479,7 +494,7 @@ def test_legend_of_the_criticality_map() -> None:
     """Test the levels and the marks of the risks on the map, below it."""
     svg = draw_criticality(load_json("criticality_today.json"))
     root = parse(svg)
-    legend = root.findall(f"{SVG}g")[2]
+    legend = legend_group(root)
     swatches = [rect.get("fill") for rect in legend.iter(f"{SVG}rect")][1:]
 
     # Only those of the map: a yellow zone of thunderstorms, a red hydraulic one
@@ -493,11 +508,19 @@ def test_legend_of_the_criticality_map() -> None:
     background = legend.find(f"{SVG}rect")
     assert background is not None
     scale = WIDTH / LEGEND_WIDTH
-    assert legend.get("transform") == f"translate(0 {ITALY_HEIGHT}) scale({scale:.4g})"
+    legend_height = math.ceil(scale * int(background.get("height", "")))
     assert background.get("width") == str(LEGEND_WIDTH)
-    assert int(root.get("height", "")) == ITALY_HEIGHT + math.ceil(
-        scale * int(background.get("height", ""))
+    # No taller than the previews: the map shrinks a little, centered, to
+    # leave its legend room
+    map_height = HEIGHT - legend_height
+    shrink = map_height / ITALY_HEIGHT
+    assert root.get("height") == str(HEIGHT)
+    assert legend.get("transform") == f"translate(0 {map_height}) scale({scale:.4g})"
+    assert map_group(root).get("transform") == (
+        f"translate({_decimal(round(WIDTH * (1 - shrink) / 2 * 10))} 0)"
+        f" scale({shrink:.4g})"
     )
+    assert map_group(root).get("clip-path") == "url(#map-frame)"
     # The risks on yellow: plain and dots, patterns of the map
     assert swatches == ["#f8f865", "#fd6767", "#f8f865", "url(#yellow-thunderstorms)"]
     assert {pattern.get("id") for pattern in root.iter(f"{SVG}pattern")} == {
@@ -552,7 +575,7 @@ def test_legend_below_a_zone() -> None:
     svg = draw_criticality(
         load_json("criticality_today.json"), location=ROME, frame=MapFrame.ZONE
     )
-    legend = parse(svg).findall(f"{SVG}g")[2]
+    legend = legend_group(parse(svg))
     background = child(legend, "rect")
 
     assert background.get("fill") == "#fff"
@@ -571,7 +594,7 @@ def test_legend_of_a_narrower_map() -> None:
     wide = criticality_drawing(shapes, criticality_zones(day))
     narrow = dataclasses.replace(wide, width=682)
     wide_legend, narrow_legend = (
-        parse(drawing.svg()).findall(f"{SVG}g")[2] for drawing in (wide, narrow)
+        legend_group(parse(drawing.svg())) for drawing in (wide, narrow)
     )
 
     # The same columns, scaled to the width of each map
@@ -579,8 +602,41 @@ def test_legend_of_a_narrower_map() -> None:
     assert [ET.tostring(element) for element in narrow_legend] == [
         ET.tostring(element) for element in wide_legend
     ]
-    assert narrow_legend.get("transform") == (
-        f"translate(0 {ITALY_HEIGHT}) scale({682 / LEGEND_WIDTH:.4g})"
+    assert narrow_legend.get("transform", "").endswith(
+        f" scale({682 / LEGEND_WIDTH:.4g})"
+    )
+
+
+def test_map_shrinks_for_its_legend_down_to_a_share() -> None:
+    """Test that a long legend makes the map taller once the map is small.
+
+    The map of a region as tall as the previews leaves its legend room down
+    to ``SMALLEST_MAP_SHARE`` of its height, then the image grows taller.
+    """
+    shapes, (day,) = ZoneShapes.indexed([load_json("criticality_today.json")])
+    tall = dataclasses.replace(
+        criticality_drawing(shapes, criticality_zones(day)), height=HEIGHT
+    )
+    root = parse(tall.svg())
+    long = parse(
+        dataclasses.replace(
+            tall, kind=BulletinKind.VIGILANCE, phenomena=tuple(range(900, 914))
+        ).svg()
+    )
+
+    # A short legend: the map shrinks to leave it room
+    assert root.get("height") == str(HEIGHT)
+    # A long one: the map stops shrinking, the legend goes on below
+    assert (
+        map_group(long)
+        .get("transform", "")
+        .endswith(f" scale({SMALLEST_MAP_SHARE:.4g})")
+    )
+    assert int(long.get("height", "")) > HEIGHT
+    assert (
+        legend_group(long)
+        .get("transform", "")
+        .startswith(f"translate(0 {HEIGHT * SMALLEST_MAP_SHARE:g}) ")
     )
 
 
@@ -625,3 +681,17 @@ def test_legend_texts() -> None:
 
     assert {"No alert", "Nessuna allerta", "Fenomeno 0", "Gale"} <= texts
     assert set("0123456789") <= texts
+
+
+def test_map_shown_no_taller_than_asked() -> None:
+    """Test that a map fits a height where it is shown, with its pixels kept."""
+    shapes, (day,) = ZoneShapes.indexed([load_json("criticality_today.json")])
+    drawing = criticality_drawing(shapes, criticality_zones(day))
+    root = parse(drawing.svg(shown_height=600))
+    unsized = parse(drawing.svg(legend=None, shown_height=HEIGHT))
+
+    # As wide as its height leaves it, its pixels in its viewBox
+    assert root.get("viewBox") == f"0 0 {WIDTH} {HEIGHT}"
+    assert (root.get("width"), root.get("height")) == ("467", "600")
+    # Shorter than asked: at its pixels
+    assert (unsized.get("width"), unsized.get("height")) == (str(WIDTH), "800")

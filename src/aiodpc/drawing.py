@@ -128,6 +128,15 @@ than the map. The same width for every map, rather than a share of its own,
 gives a narrower map, such as of a region taller than wide, the same legend:
 its columns, and its size where the map is shown as wide."""
 
+SMALLEST_MAP_SHARE: Final = 2 / 3
+"""How much a map may shrink to leave room for its legend below it, within
+``HEIGHT``: smaller, its borders and pictograms blur, and a longer legend
+makes the image taller instead, as the whole legend of Italy does."""
+
+MAP_CLIP_ID: Final = "map-frame"
+"""Identifier of the frame a shrunk map is clipped to, so that the zones
+going on around it stay out of the margins beside it."""
+
 ZONE_MARGIN: Final = 0.15
 """Room around an alert zone in its frame, as a share of its size: enough to
 see the zones that border it."""
@@ -344,12 +353,21 @@ class MapDrawing:
     phenomena: tuple[int, ...] = ()
     """The codes of the phenomena on a vigilance map."""
 
-    def svg(self, legend: Language | str | None = Language.ENGLISH) -> str:
+    def svg(
+        self,
+        legend: Language | str | None = Language.ENGLISH,
+        *,
+        shown_height: int | None = None,
+    ) -> str:
         """Return the map as SVG, with its legend below in a language.
 
         ``legend`` is a :class:`aiodpc.Language` or a tag such as ``"it"``;
         ``None`` leaves it out. Raises ``ValueError`` for a language aiodpc
         does not speak.
+
+        The map is shown at its pixels where nothing else sizes it, or no
+        taller than ``shown_height``, such as to fit a dialog: its pixels stay
+        in its ``viewBox``, sharp at any size.
         """
         definitions = dict(self.definitions)
         sections = (
@@ -359,6 +377,7 @@ class MapDrawing:
             self,
             definitions=definitions.values(),
             legend=sections,
+            shown_height=shown_height,
         )
 
     def legend_svg(
@@ -1038,37 +1057,70 @@ def _svg(
     *,
     definitions: Iterable[str],
     legend: Sequence[Section],
+    shown_height: int | None = None,
 ) -> str:
     """Return the map: the zones, what is over them, then the legend below.
 
     The legend has its own white, over the zones of a zone frame that go on
     below the map, and a line along its top, as a border. It is laid out
     across ``LEGEND_WIDTH`` and scaled to the width of the map, to be read
-    where the map is shown smaller.
+    where the map is shown smaller. The map with its legend is no taller than
+    the previews of DPC (``HEIGHT``), so that it is shown whole where they
+    are: the map shrinks to leave the legend room, down to
+    ``SMALLEST_MAP_SHARE``, centered and clipped to its frame. The document is
+    shown no taller than ``shown_height``, with the same ``viewBox``.
     """
+    width = drawing.width
+    shrink = 1.0
     below = ""
-    width, height = drawing.width, drawing.height
+    legend_height = 0
+    definitions = list(definitions)
     if legend:
         laid_out = lay_out(legend, LEGEND_WIDTH)
         scale = width / LEGEND_WIDTH
+        legend_height = math.ceil(laid_out.height * scale)
+        shrink = min(1.0, (HEIGHT - legend_height) / drawing.height)
+        shrink = max(shrink, SMALLEST_MAP_SHARE)
         below = (
-            f'<g transform="translate(0 {drawing.height}) scale({scale:.4g})"'
-            f" {TEXT_STYLE}>"
+            f'<g transform="translate(0 {_pixels(drawing.height * shrink)})'
+            f' scale({scale:.4g})" {TEXT_STYLE}>'
             f'<rect width="{LEGEND_WIDTH}" height="{laid_out.height}" fill="#fff"/>'
             f'<path d="M0 .25H{LEGEND_WIDTH}" stroke="{BORDER_COLOR}"'
             f' stroke-opacity="{BORDER_OPACITY}" stroke-width=".5"/>'
             f"{laid_out.content}</g>"
         )
-        height += math.ceil(laid_out.height * scale)
+    frame = ""
+    if shrink < 1:
+        definitions.append(
+            f'<clipPath id="{MAP_CLIP_ID}">'
+            f'<rect width="{drawing.width}" height="{drawing.height}"/></clipPath>'
+        )
+        margin = width * (1 - shrink) / 2
+        frame = (
+            f' transform="translate({_pixels(margin)} 0) scale({shrink:.4g})"'
+            f' clip-path="url(#{MAP_CLIP_ID})"'
+        )
+    map_body = (
+        f"<g{frame}>"
+        f'<g stroke="{BORDER_COLOR}" stroke-opacity="{BORDER_OPACITY}"'
+        f' stroke-width="{BORDER_WIDTH}" stroke-linejoin="round"'
+        f' stroke-linecap="round" fill-rule="evenodd">{"".join(drawing.zones)}</g>'
+        f"<g>{''.join(drawing.overlays)}</g></g>"
+    )
+    height = math.ceil(drawing.height * shrink) + legend_height
+    shown = min(1.0, shown_height / height) if shown_height else 1.0
     return _document(
         width,
         height,
         definitions,
-        f'<g stroke="{BORDER_COLOR}" stroke-opacity="{BORDER_OPACITY}"'
-        f' stroke-width="{BORDER_WIDTH}" stroke-linejoin="round"'
-        f' stroke-linecap="round" fill-rule="evenodd">{"".join(drawing.zones)}</g>'
-        f"<g>{''.join(drawing.overlays)}</g>{below}",
+        map_body + below,
+        shown=(round(width * shown), round(height * shown)),
     )
+
+
+def _pixels(pixels: float) -> str:
+    """Return a position in pixels to the tenths of the paths, as short."""
+    return _decimal(round(pixels * 10**PATH_DECIMALS))
 
 
 def _legend_document(
@@ -1084,12 +1136,23 @@ def _legend_document(
     )
 
 
-def _document(width: int, height: int, definitions: Iterable[str], body: str) -> str:
-    """Return an SVG document, white as the previews."""
+def _document(
+    width: int,
+    height: int,
+    definitions: Iterable[str],
+    body: str,
+    *,
+    shown: tuple[int, int] | None = None,
+) -> str:
+    """Return an SVG document, white as the previews.
+
+    Of ``width`` by ``height`` pixels, shown at that size or at ``shown``.
+    """
     defs = "".join(definitions)
+    shown_width, shown_height = shown or (width, height)
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg"'
-        f' viewBox="0 0 {width} {height}" width="{width}" height="{height}">'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}"'
+        f' width="{shown_width}" height="{shown_height}">'
         + (f"<defs>{defs}</defs>" if defs else "")
         + f'<rect width="{width}" height="{height}" fill="#fff"/>{body}</svg>'
     )
