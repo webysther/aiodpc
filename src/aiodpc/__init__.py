@@ -51,7 +51,7 @@ from .monitor import MonitoredLocation
 from .raster import ImageFormat
 from .sketches import CriticalitySketch, VigilanceSketch
 
-__version__ = "0.12.3"
+__version__ = "0.13.0"
 
 __all__ = [
     "ATTRIBUTION",

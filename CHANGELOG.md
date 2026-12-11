@@ -7,6 +7,8 @@ change the API.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-11
+
 ### Added
 
 - A drawn map in SVG is dark where it is shown dark, such as in the dark
@@ -408,7 +410,8 @@ First release.
   `DpcLocationError`.
 - Pure parsing functions, no Home Assistant dependency, fully typed.
 
-[Unreleased]: https://github.com/webysther/aiodpc/compare/v0.12.3...HEAD
+[Unreleased]: https://github.com/webysther/aiodpc/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/webysther/aiodpc/compare/v0.12.3...v0.13.0
 [0.12.3]: https://github.com/webysther/aiodpc/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/webysther/aiodpc/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/webysther/aiodpc/compare/v0.12.0...v0.12.1
